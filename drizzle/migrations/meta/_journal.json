@@ -99,6 +99,55 @@
       "when": 1796743111113,
       "tag": "0013_soft_kylun",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796772590000,
+      "tag": "0014_normalize_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796772593578,
+      "tag": "0015_raw_log_attributes_1",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796772593778,
+      "tag": "0016_raw_log_attributes_2",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796772593996,
+      "tag": "0017_raw_log_attributes_3",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796772594203,
+      "tag": "0018_raw_log_attributes_4",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796772594414,
+      "tag": "0019_raw_log_attributes_5",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796772594623,
+      "tag": "0020_raw_log_attributes_last",
+      "breakpoints": true
     }
   ]
 }

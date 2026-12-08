@@ -1,12 +1,14 @@
 import type {
+  InsertAgent,
   InsertInteractionSpan,
   InsertLlmRequestSpan,
-  InsertRawSpan,
   InsertSpan,
   InsertToolBlockedOnUserSpan,
   InsertToolExecutionSpan,
+  InsertToolName,
   InsertToolOutput,
   InsertToolSpan,
+  InsertWorkflowRun,
 } from '../db/schema';
 import {
   ATTR,
@@ -19,6 +21,7 @@ import {
   extractAttrString,
   nanoToIso,
 } from './otlp';
+import { type RawSpanRecord, flattenAttributes, nowUnixNano } from './raw';
 
 export type SessionObservation = {
   sessionId: string;
@@ -30,9 +33,12 @@ export type SessionObservation = {
 };
 
 export type TraceRows = {
-  rawSpans: InsertRawSpan[];
+  rawSpans: RawSpanRecord[];
   sessions: SessionObservation[];
   spans: InsertSpan[];
+  toolNames: InsertToolName[];
+  workflowRuns: InsertWorkflowRun[];
+  agents: InsertAgent[];
   interactionSpans: InsertInteractionSpan[];
   llmRequestSpans: InsertLlmRequestSpan[];
   toolSpans: InsertToolSpan[];
@@ -41,11 +47,20 @@ export type TraceRows = {
   toolOutputs: InsertToolOutput[];
 };
 
+type Masters = {
+  toolNames: Map<string, InsertToolName>;
+  workflowRuns: Map<string, InsertWorkflowRun>;
+  agents: Map<string, InsertAgent>;
+};
+
 export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
   const rows: TraceRows = {
     rawSpans: [],
     sessions: [],
     spans: [],
+    toolNames: [],
+    workflowRuns: [],
+    agents: [],
     interactionSpans: [],
     llmRequestSpans: [],
     toolSpans: [],
@@ -54,6 +69,11 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
     toolOutputs: [],
   };
   const sessionsById = new Map<string, SessionObservation>();
+  const masters: Masters = {
+    toolNames: new Map(),
+    workflowRuns: new Map(),
+    agents: new Map(),
+  };
 
   for (const resourceSpan of payload.resourceSpans ?? []) {
     const serviceVersion = extractAttrString(
@@ -64,11 +84,7 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
     for (const scopeSpan of resourceSpan.scopeSpans ?? []) {
       for (const span of scopeSpan.spans ?? []) {
         const startTime = nanoToIso(span.startTimeUnixNano);
-        rows.rawSpans.push({
-          timestamp: startTime,
-          spanName: span.name,
-          raw: JSON.stringify(span),
-        });
+        rows.rawSpans.push(toRawSpanRecord(span));
 
         const attrs = span.attributes;
         const sessionId = extractAttrString(attrs, ATTR.SESSION_ID, '');
@@ -88,9 +104,9 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
           terminalType: extractAttrString(attrs, ATTR.TERMINAL_TYPE),
         });
 
-        const key = { traceId: span.traceId, spanId: span.spanId };
         rows.spans.push({
-          ...key,
+          traceId: span.traceId,
+          spanId: span.spanId,
           parentSpanId: span.parentSpanId ?? '',
           name: span.name,
           sessionId,
@@ -99,13 +115,97 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
           statusCode: span.status?.code ?? 0,
           statusMessage: span.status?.message ?? '',
         });
-        pushTypedRow(rows, span, key);
+        pushTypedRow(rows, masters, span);
       }
     }
   }
 
   rows.sessions = [...sessionsById.values()];
+  rows.toolNames = [...masters.toolNames.values()];
+  rows.workflowRuns = [...masters.workflowRuns.values()];
+  rows.agents = [...masters.agents.values()];
   return rows;
+}
+
+function toRawSpanRecord(span: OtlpSpan): RawSpanRecord {
+  return {
+    span: {
+      spanName: span.name,
+      traceId: span.traceId,
+      spanId: span.spanId,
+      parentSpanId: span.parentSpanId,
+      kind: span.kind,
+      flags: span.flags,
+      timeUnixNano: span.startTimeUnixNano ?? nowUnixNano(),
+      endTimeUnixNano: span.endTimeUnixNano,
+      statusCode: span.status?.code,
+      statusMessage: span.status?.message,
+      droppedAttributesCount: span.droppedAttributesCount,
+      droppedEventsCount: span.droppedEventsCount,
+      droppedLinksCount: span.droppedLinksCount,
+    },
+    attributes: flattenAttributes(span.attributes),
+    events: (span.events ?? []).map((event, seq) => ({
+      event: {
+        seq,
+        name: event.name,
+        timeUnixNano: event.timeUnixNano,
+        droppedAttributesCount: event.droppedAttributesCount,
+      },
+      attributes: flattenAttributes(event.attributes),
+    })),
+    links: (span.links ?? []).map((link, seq) => ({
+      link: {
+        seq,
+        traceId: link.traceId,
+        spanId: link.spanId,
+        flags: link.flags,
+        droppedAttributesCount: link.droppedAttributesCount,
+      },
+      attributes: flattenAttributes(link.attributes),
+    })),
+  };
+}
+
+function observeAgent(
+  masters: Masters,
+  attrs: OtlpSpan['attributes'],
+): string | undefined {
+  const agentId = extractAttrString(attrs, ATTR.AGENT_ID);
+  if (!agentId) {
+    return undefined;
+  }
+  const parentAgentId = extractAttrString(attrs, ATTR.PARENT_AGENT_ID);
+  const workflowRunId = extractAttrString(attrs, ATTR.WORKFLOW_RUN_ID);
+  if (workflowRunId) {
+    const workflowName = extractAttrString(attrs, ATTR.WORKFLOW_NAME);
+    const current = masters.workflowRuns.get(workflowRunId);
+    masters.workflowRuns.set(workflowRunId, {
+      workflowRunId,
+      workflowName: current?.workflowName ?? workflowName,
+    });
+  }
+  const current = masters.agents.get(agentId);
+  masters.agents.set(agentId, {
+    agentId,
+    parentAgentId: current?.parentAgentId ?? parentAgentId,
+    workflowRunId: current?.workflowRunId ?? workflowRunId,
+  });
+  return agentId;
+}
+
+function observeToolName(
+  masters: Masters,
+  attrs: OtlpSpan['attributes'],
+): string {
+  const toolName = extractAttrString(attrs, ATTR.TOOL_NAME, '');
+  const toolNameSafe = extractAttrString(attrs, ATTR.TOOL_NAME_SAFE);
+  const current = masters.toolNames.get(toolName);
+  masters.toolNames.set(toolName, {
+    toolName,
+    toolNameSafe: current?.toolNameSafe ?? toolNameSafe,
+  });
+  return toolName;
 }
 
 function observeSession(
@@ -118,12 +218,9 @@ function observeSession(
   }
 }
 
-function pushTypedRow(
-  rows: TraceRows,
-  span: OtlpSpan,
-  key: { traceId: string; spanId: string },
-): void {
+function pushTypedRow(rows: TraceRows, masters: Masters, span: OtlpSpan): void {
   const attrs = span.attributes;
+  const key = { traceId: span.traceId, spanId: span.spanId };
 
   if (span.name === SPAN.INTERACTION) {
     rows.interactionSpans.push({
@@ -141,12 +238,8 @@ function pushTypedRow(
     rows.llmRequestSpans.push({
       ...key,
       model: extractAttrString(attrs, ATTR.MODEL, ''),
-      querySource: extractAttrString(attrs, ATTR.QUERY_SOURCE),
       querySourceSafe: extractAttrString(attrs, ATTR.QUERY_SOURCE_SAFE),
-      agentId: extractAttrString(attrs, ATTR.AGENT_ID),
-      parentAgentId: extractAttrString(attrs, ATTR.PARENT_AGENT_ID),
-      workflowRunId: extractAttrString(attrs, ATTR.WORKFLOW_RUN_ID),
-      workflowName: extractAttrString(attrs, ATTR.WORKFLOW_NAME),
+      agentId: observeAgent(masters, attrs),
       speed: extractAttrString(attrs, ATTR.SPEED),
       effort: extractAttrString(attrs, ATTR.EFFORT),
       llmRequestContext: extractAttrString(attrs, ATTR.LLM_REQUEST_CONTEXT),
@@ -173,17 +266,13 @@ function pushTypedRow(
   if (span.name === SPAN.TOOL) {
     rows.toolSpans.push({
       ...key,
-      toolName: extractAttrString(attrs, ATTR.TOOL_NAME, ''),
-      toolNameSafe: extractAttrString(attrs, ATTR.TOOL_NAME_SAFE),
+      toolName: observeToolName(masters, attrs),
       toolUseId: extractAttrString(attrs, ATTR.TOOL_USE_ID, ''),
       durationMs: extractAttrInt(attrs, ATTR.DURATION_MS, 0),
       resultTokens: extractAttrInt(attrs, ATTR.RESULT_TOKENS),
       bashCommandClass: extractAttrString(attrs, ATTR.BASH_COMMAND_CLASS),
       bashArgv0: extractAttrString(attrs, ATTR.BASH_ARGV0),
-      agentId: extractAttrString(attrs, ATTR.AGENT_ID),
-      parentAgentId: extractAttrString(attrs, ATTR.PARENT_AGENT_ID),
-      workflowRunId: extractAttrString(attrs, ATTR.WORKFLOW_RUN_ID),
-      workflowName: extractAttrString(attrs, ATTR.WORKFLOW_NAME),
+      agentId: observeAgent(masters, attrs),
       filePath: extractAttrString(attrs, ATTR.FILE_PATH),
       fullCommand: extractAttrString(attrs, ATTR.FULL_COMMAND),
       skillName: extractAttrString(attrs, ATTR.SKILL_NAME_SPAN),
@@ -198,19 +287,16 @@ function pushTypedRow(
         ...key,
         timestamp: nanoToIso(toolOutput.timeUnixNano),
         content: extractAttrString(eventAttrs, ATTR.CONTENT),
-        contentTruncated: extractAttrBool(eventAttrs, ATTR.CONTENT_TRUNCATED),
         contentOriginalLength: extractAttrInt(
           eventAttrs,
           ATTR.CONTENT_ORIGINAL_LENGTH,
         ),
         output: extractAttrString(eventAttrs, ATTR.OUTPUT),
-        outputTruncated: extractAttrBool(eventAttrs, ATTR.OUTPUT_TRUNCATED),
         outputOriginalLength: extractAttrInt(
           eventAttrs,
           ATTR.OUTPUT_ORIGINAL_LENGTH,
         ),
         diff: extractAttrString(eventAttrs, ATTR.DIFF),
-        diffTruncated: extractAttrBool(eventAttrs, ATTR.DIFF_TRUNCATED),
         diffOriginalLength: extractAttrInt(
           eventAttrs,
           ATTR.DIFF_ORIGINAL_LENGTH,

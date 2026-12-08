@@ -1,4 +1,5 @@
 import {
+  type AnySQLiteColumn,
   foreignKey,
   index,
   integer,
@@ -32,17 +33,41 @@ export const sessions = sqliteTable(
   ],
 );
 
+const rawAttributeColumns = () => ({
+  key: text('key').notNull(),
+  idx: integer('idx').notNull(),
+  valueType: text('value_type'),
+  value: text('value'),
+});
+
 export const rawLogs = sqliteTable(
   'raw_logs',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    timestamp: text('timestamp').notNull(),
-    eventName: text('event_name'),
-    raw: text('raw').notNull(),
+    timeUnixNano: text('time_unix_nano').notNull(),
+    observedTimeUnixNano: text('observed_time_unix_nano'),
+    traceId: text('trace_id'),
+    spanId: text('span_id'),
+    flags: integer('flags'),
+    body: text('body'),
+    droppedAttributesCount: integer('dropped_attributes_count'),
+  },
+  (t) => [index('raw_logs_time_unix_nano_idx').on(t.timeUnixNano)],
+);
+
+export const rawLogAttributes = sqliteTable(
+  'raw_log_attributes',
+  {
+    rawLogId: integer('raw_log_id')
+      .notNull()
+      .references(() => rawLogs.id, { onDelete: 'cascade' }),
+    ...rawAttributeColumns(),
   },
   (t) => [
-    index('raw_logs_timestamp_idx').on(t.timestamp),
-    index('raw_logs_event_name_idx').on(t.eventName),
+    primaryKey({
+      columns: [t.rawLogId, t.key, t.idx],
+      name: 'raw_log_attributes_pk',
+    }),
   ],
 );
 
@@ -50,13 +75,30 @@ export const rawMetrics = sqliteTable(
   'raw_metrics',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    timestamp: text('timestamp').notNull(),
     metricName: text('metric_name'),
-    raw: text('raw').notNull(),
+    timeUnixNano: text('time_unix_nano').notNull(),
+    startTimeUnixNano: text('start_time_unix_nano'),
+    asDouble: real('as_double'),
   },
   (t) => [
-    index('raw_metrics_timestamp_idx').on(t.timestamp),
+    index('raw_metrics_time_unix_nano_idx').on(t.timeUnixNano),
     index('raw_metrics_metric_name_idx').on(t.metricName),
+  ],
+);
+
+export const rawMetricAttributes = sqliteTable(
+  'raw_metric_attributes',
+  {
+    rawMetricId: integer('raw_metric_id')
+      .notNull()
+      .references(() => rawMetrics.id, { onDelete: 'cascade' }),
+    ...rawAttributeColumns(),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.rawMetricId, t.key, t.idx],
+      name: 'raw_metric_attributes_pk',
+    }),
   ],
 );
 
@@ -191,7 +233,6 @@ export const apiRequests = sqliteTable(
     speed: text('speed'),
     effort: text('effort'),
     eventSequence: integer('event_sequence'),
-    costUsdMicros: integer('cost_usd_micros'),
     requestId: text('request_id'),
   },
   (t) => [
@@ -397,13 +438,118 @@ export const rawSpans = sqliteTable(
   'raw_spans',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    timestamp: text('timestamp').notNull(),
     spanName: text('span_name').notNull(),
-    raw: text('raw').notNull(),
+    traceId: text('trace_id').notNull(),
+    spanId: text('span_id').notNull(),
+    parentSpanId: text('parent_span_id'),
+    kind: integer('kind'),
+    flags: integer('flags'),
+    timeUnixNano: text('time_unix_nano').notNull(),
+    endTimeUnixNano: text('end_time_unix_nano'),
+    statusCode: integer('status_code'),
+    statusMessage: text('status_message'),
+    droppedAttributesCount: integer('dropped_attributes_count'),
+    droppedEventsCount: integer('dropped_events_count'),
+    droppedLinksCount: integer('dropped_links_count'),
   },
   (t) => [
-    index('raw_spans_timestamp_idx').on(t.timestamp),
+    index('raw_spans_time_unix_nano_idx').on(t.timeUnixNano),
     index('raw_spans_span_name_idx').on(t.spanName),
+  ],
+);
+
+export const rawSpanAttributes = sqliteTable(
+  'raw_span_attributes',
+  {
+    rawSpanId: integer('raw_span_id')
+      .notNull()
+      .references(() => rawSpans.id, { onDelete: 'cascade' }),
+    ...rawAttributeColumns(),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.rawSpanId, t.key, t.idx],
+      name: 'raw_span_attributes_pk',
+    }),
+  ],
+);
+
+export const rawSpanEvents = sqliteTable(
+  'raw_span_events',
+  {
+    rawSpanId: integer('raw_span_id')
+      .notNull()
+      .references(() => rawSpans.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    name: text('name').notNull(),
+    timeUnixNano: text('time_unix_nano'),
+    droppedAttributesCount: integer('dropped_attributes_count'),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.rawSpanId, t.seq],
+      name: 'raw_span_events_pk',
+    }),
+  ],
+);
+
+export const rawSpanEventAttributes = sqliteTable(
+  'raw_span_event_attributes',
+  {
+    rawSpanId: integer('raw_span_id').notNull(),
+    seq: integer('seq').notNull(),
+    ...rawAttributeColumns(),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.rawSpanId, t.seq, t.key, t.idx],
+      name: 'raw_span_event_attributes_pk',
+    }),
+    foreignKey({
+      columns: [t.rawSpanId, t.seq],
+      foreignColumns: [rawSpanEvents.rawSpanId, rawSpanEvents.seq],
+      name: 'raw_span_event_attributes_event_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
+export const rawSpanLinks = sqliteTable(
+  'raw_span_links',
+  {
+    rawSpanId: integer('raw_span_id')
+      .notNull()
+      .references(() => rawSpans.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    traceId: text('trace_id'),
+    spanId: text('span_id'),
+    flags: integer('flags'),
+    droppedAttributesCount: integer('dropped_attributes_count'),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.rawSpanId, t.seq],
+      name: 'raw_span_links_pk',
+    }),
+  ],
+);
+
+export const rawSpanLinkAttributes = sqliteTable(
+  'raw_span_link_attributes',
+  {
+    rawSpanId: integer('raw_span_id').notNull(),
+    seq: integer('seq').notNull(),
+    ...rawAttributeColumns(),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.rawSpanId, t.seq, t.key, t.idx],
+      name: 'raw_span_link_attributes_pk',
+    }),
+    foreignKey({
+      columns: [t.rawSpanId, t.seq],
+      foreignColumns: [rawSpanLinks.rawSpanId, rawSpanLinks.seq],
+      name: 'raw_span_link_attributes_link_fk',
+    }).onDelete('cascade'),
   ],
 );
 
@@ -458,17 +604,33 @@ export const interactionSpans = sqliteTable(
   ],
 );
 
+export const toolNames = sqliteTable('tool_names', {
+  toolName: text('tool_name').primaryKey(),
+  toolNameSafe: text('tool_name_safe'),
+});
+
+export const workflowRuns = sqliteTable('workflow_runs', {
+  workflowRunId: text('workflow_run_id').primaryKey(),
+  workflowName: text('workflow_name'),
+});
+
+export const agents = sqliteTable('agents', {
+  agentId: text('agent_id').primaryKey(),
+  parentAgentId: text('parent_agent_id').references(
+    (): AnySQLiteColumn => agents.agentId,
+  ),
+  workflowRunId: text('workflow_run_id').references(
+    () => workflowRuns.workflowRunId,
+  ),
+});
+
 export const llmRequestSpans = sqliteTable(
   'llm_request_spans',
   {
     ...spanKey(),
     model: text('model').notNull(),
-    querySource: text('query_source'),
     querySourceSafe: text('query_source_safe'),
-    agentId: text('agent_id'),
-    parentAgentId: text('parent_agent_id'),
-    workflowRunId: text('workflow_run_id'),
-    workflowName: text('workflow_name'),
+    agentId: text('agent_id').references(() => agents.agentId),
     speed: text('speed'),
     effort: text('effort'),
     llmRequestContext: text('llm_request_context'),
@@ -508,17 +670,15 @@ export const toolSpans = sqliteTable(
   'tool_spans',
   {
     ...spanKey(),
-    toolName: text('tool_name').notNull(),
-    toolNameSafe: text('tool_name_safe'),
+    toolName: text('tool_name')
+      .notNull()
+      .references(() => toolNames.toolName),
     toolUseId: text('tool_use_id').notNull(),
     durationMs: integer('duration_ms').notNull(),
     resultTokens: integer('result_tokens'),
     bashCommandClass: text('bash_command_class'),
     bashArgv0: text('bash_argv0'),
-    agentId: text('agent_id'),
-    parentAgentId: text('parent_agent_id'),
-    workflowRunId: text('workflow_run_id'),
-    workflowName: text('workflow_name'),
+    agentId: text('agent_id').references(() => agents.agentId),
     filePath: text('file_path'),
     fullCommand: text('full_command'),
     skillName: text('skill_name'),
@@ -587,13 +747,10 @@ export const toolOutputs = sqliteTable(
     ...spanKey(),
     timestamp: text('timestamp').notNull(),
     content: text('content'),
-    contentTruncated: integer('content_truncated', { mode: 'boolean' }),
     contentOriginalLength: integer('content_original_length'),
     output: text('output'),
-    outputTruncated: integer('output_truncated', { mode: 'boolean' }),
     outputOriginalLength: integer('output_original_length'),
     diff: text('diff'),
-    diffTruncated: integer('diff_truncated', { mode: 'boolean' }),
     diffOriginalLength: integer('diff_original_length'),
     filePath: text('file_path'),
     bashCommand: text('bash_command'),
@@ -610,7 +767,12 @@ export const toolOutputs = sqliteTable(
 
 export type InsertRawLog = typeof rawLogs.$inferInsert;
 export type InsertRawSpan = typeof rawSpans.$inferInsert;
+export type InsertRawSpanEvent = typeof rawSpanEvents.$inferInsert;
+export type InsertRawSpanLink = typeof rawSpanLinks.$inferInsert;
 export type InsertSpan = typeof spans.$inferInsert;
+export type InsertToolName = typeof toolNames.$inferInsert;
+export type InsertWorkflowRun = typeof workflowRuns.$inferInsert;
+export type InsertAgent = typeof agents.$inferInsert;
 export type InsertInteractionSpan = typeof interactionSpans.$inferInsert;
 export type InsertLlmRequestSpan = typeof llmRequestSpans.$inferInsert;
 export type InsertToolSpan = typeof toolSpans.$inferInsert;

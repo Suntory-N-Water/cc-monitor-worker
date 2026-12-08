@@ -50,8 +50,14 @@ const OtlpResourceSchema = v.object({
   attributes: v.optional(v.array(OtlpAttributeSchema)),
 });
 
-const OtlpLogRecordSchema = v.looseObject({
+const OtlpLogRecordSchema = v.object({
   timeUnixNano: v.optional(v.string()),
+  observedTimeUnixNano: v.optional(v.string()),
+  traceId: v.optional(v.string()),
+  spanId: v.optional(v.string()),
+  flags: v.optional(v.number()),
+  body: v.optional(OtlpAnyValueSchema),
+  droppedAttributesCount: v.optional(v.number()),
   attributes: v.optional(v.array(OtlpAttributeSchema)),
 });
 
@@ -99,21 +105,36 @@ export const OtlpMetricsPayloadSchema = v.object({
   resourceMetrics: v.optional(v.array(OtlpResourceMetricSchema)),
 });
 
-const OtlpSpanEventSchema = v.looseObject({
+const OtlpSpanEventSchema = v.object({
   timeUnixNano: v.optional(v.string()),
   name: v.string(),
   attributes: v.optional(v.array(OtlpAttributeSchema)),
+  droppedAttributesCount: v.optional(v.number()),
 });
 
-const OtlpSpanSchema = v.looseObject({
+const OtlpSpanLinkSchema = v.object({
+  traceId: v.optional(v.string()),
+  spanId: v.optional(v.string()),
+  flags: v.optional(v.number()),
+  attributes: v.optional(v.array(OtlpAttributeSchema)),
+  droppedAttributesCount: v.optional(v.number()),
+});
+
+const OtlpSpanSchema = v.object({
   traceId: v.pipe(v.string(), v.maxLength(64)),
   spanId: v.pipe(v.string(), v.maxLength(32)),
   parentSpanId: v.optional(v.pipe(v.string(), v.maxLength(32))),
   name: v.string(),
+  kind: v.optional(v.number()),
+  flags: v.optional(v.number()),
   startTimeUnixNano: v.optional(v.string()),
   endTimeUnixNano: v.optional(v.string()),
   attributes: v.optional(v.array(OtlpAttributeSchema)),
+  droppedAttributesCount: v.optional(v.number()),
   events: v.optional(v.array(OtlpSpanEventSchema)),
+  droppedEventsCount: v.optional(v.number()),
+  links: v.optional(v.array(OtlpSpanLinkSchema)),
+  droppedLinksCount: v.optional(v.number()),
   status: v.optional(
     v.object({
       code: v.optional(v.number()),
@@ -179,7 +200,6 @@ export const ATTR = {
   APP_ENTRYPOINT: 'app.entrypoint',
   TERMINAL_TYPE: 'terminal.type',
   EVENT_SEQUENCE: 'event.sequence',
-  COST_USD_MICROS: 'cost_usd_micros',
   REQUEST_ID: 'request_id',
   TRIGGER: 'trigger',
   PRE_TOKENS: 'pre_tokens',
@@ -225,13 +245,10 @@ export const ATTR = {
   SKILL_NAME_SPAN: 'skill_name',
   SUBAGENT_TYPE: 'subagent_type',
   CONTENT: 'content',
-  CONTENT_TRUNCATED: 'content_truncated',
   CONTENT_ORIGINAL_LENGTH: 'content_original_length',
   OUTPUT: 'output',
-  OUTPUT_TRUNCATED: 'output_truncated',
   OUTPUT_ORIGINAL_LENGTH: 'output_original_length',
   DIFF: 'diff',
-  DIFF_TRUNCATED: 'diff_truncated',
   DIFF_ORIGINAL_LENGTH: 'diff_original_length',
   BASH_COMMAND: 'bash_command',
 } as const;

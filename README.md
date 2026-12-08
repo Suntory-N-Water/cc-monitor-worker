@@ -218,16 +218,37 @@ bun run deploy
 erDiagram
     raw_logs {
         int id PK
-        text timestamp
-        text event_name
-        text raw
+        text time_unix_nano
+        text observed_time_unix_nano
+        text trace_id
+        text span_id
+        int flags
+        text body
+        int dropped_attributes_count
+    }
+
+    raw_log_attributes {
+        int raw_log_id PK,FK
+        text key PK
+        int idx PK
+        text value_type
+        text value
     }
 
     raw_metrics {
         int id PK
-        text timestamp
         text metric_name
-        text raw
+        text time_unix_nano
+        text start_time_unix_nano
+        real as_double
+    }
+
+    raw_metric_attributes {
+        int raw_metric_id PK,FK
+        text key PK
+        int idx PK
+        text value_type
+        text value
     }
 
     plugins {
@@ -280,7 +301,6 @@ erDiagram
         text speed
         text effort
         int event_sequence
-        int cost_usd_micros
         text request_id
     }
 
@@ -431,9 +451,78 @@ erDiagram
 
     raw_spans {
         int id PK
-        text timestamp
         text span_name
-        text raw
+        text trace_id
+        text span_id
+        text parent_span_id
+        int kind
+        int flags
+        text time_unix_nano
+        text end_time_unix_nano
+        int status_code
+        text status_message
+        int dropped_attributes_count
+        int dropped_events_count
+        int dropped_links_count
+    }
+
+    raw_span_attributes {
+        int raw_span_id PK,FK
+        text key PK
+        int idx PK
+        text value_type
+        text value
+    }
+
+    raw_span_events {
+        int raw_span_id PK,FK
+        int seq PK
+        text name
+        text time_unix_nano
+        int dropped_attributes_count
+    }
+
+    raw_span_event_attributes {
+        int raw_span_id PK,FK
+        int seq PK,FK
+        text key PK
+        int idx PK
+        text value_type
+        text value
+    }
+
+    raw_span_links {
+        int raw_span_id PK,FK
+        int seq PK
+        text trace_id
+        text span_id
+        int flags
+        int dropped_attributes_count
+    }
+
+    raw_span_link_attributes {
+        int raw_span_id PK,FK
+        int seq PK,FK
+        text key PK
+        int idx PK
+        text value_type
+        text value
+    }
+
+    tool_names {
+        text tool_name PK
+        text tool_name_safe
+    }
+
+    agents {
+        text agent_id PK
+        text parent_agent_id FK
+        text workflow_run_id FK
+    }
+
+    workflow_runs {
+        text workflow_run_id PK
+        text workflow_name
     }
 
     spans {
@@ -462,8 +551,8 @@ erDiagram
         text trace_id PK
         text span_id PK
         text model
-        text query_source
-        text agent_id
+        text query_source_safe
+        text agent_id FK
         int duration_ms
         int ttft_ms
         int input_tokens
@@ -478,10 +567,11 @@ erDiagram
     tool_spans {
         text trace_id PK
         text span_id PK
-        text tool_name
+        text tool_name FK
         text tool_use_id
         int duration_ms
         int result_tokens
+        text agent_id FK
         text file_path
         text full_command
         text skill_name
@@ -523,6 +613,18 @@ erDiagram
     spans ||--o| tool_execution_spans : "trace_id, span_id"
     spans ||--o| tool_blocked_on_user_spans : "trace_id, span_id"
     spans ||--o| tool_outputs : "trace_id, span_id"
+    tool_names ||--o{ tool_spans : "tool_name"
+    agents |o--o{ llm_request_spans : "agent_id"
+    agents |o--o{ tool_spans : "agent_id"
+    agents |o--o{ agents : "parent_agent_id"
+    workflow_runs |o--o{ agents : "workflow_run_id"
+    raw_logs ||--o{ raw_log_attributes : "raw_log_id"
+    raw_metrics ||--o{ raw_metric_attributes : "raw_metric_id"
+    raw_spans ||--o{ raw_span_attributes : "raw_span_id"
+    raw_spans ||--o{ raw_span_events : "raw_span_id"
+    raw_span_events ||--o{ raw_span_event_attributes : "raw_span_id, seq"
+    raw_spans ||--o{ raw_span_links : "raw_span_id"
+    raw_span_links ||--o{ raw_span_link_attributes : "raw_span_id, seq"
     sessions ||--o{ skill_events : "session_id"
     sessions ||--o{ plugin_events : "session_id"
     sessions ||--o{ api_requests : "session_id"

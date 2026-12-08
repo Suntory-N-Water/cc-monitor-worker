@@ -6,7 +6,6 @@ import {
   type InsertCompaction,
   type InsertHookExecution,
   type InsertPluginEvent,
-  type InsertRawLog,
   type InsertSkillEvent,
   type InsertSubagentCompletion,
   type InsertToolDecision,
@@ -18,14 +17,13 @@ import {
   eventCatalog,
   hookExecutions,
   pluginEvents,
-  rawLogs,
   skillEvents,
   subagentCompletions,
   toolDecisions,
   toolResults,
   userPrompt,
 } from '../db/schema';
-import { chunkForInsert } from '../lib/d1';
+import { chunkForInsert, runBatch } from '../lib/d1';
 import { factory } from '../lib/factory';
 import {
   type CatalogEntry,
@@ -33,6 +31,12 @@ import {
   recordCatalogObservation,
 } from '../lib/catalog';
 import { resolvePluginIdFromAttrs } from '../lib/plugin';
+import {
+  type RawLogRecord,
+  flattenAttributes,
+  nowUnixNano,
+  rawLogStatements,
+} from '../lib/raw';
 import { upsertSession } from '../lib/session';
 import {
   ATTR,
@@ -50,7 +54,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
     const db = drizzle(c.env.claude_code_analytics_db);
     const pluginIdCache = new Map<string, number>();
 
-    const rawLogRows: InsertRawLog[] = [];
+    const rawLogRecords: RawLogRecord[] = [];
     const skillRows: InsertSkillEvent[] = [];
     const toolDecisionRows: InsertToolDecision[] = [];
     const pluginEventRows: InsertPluginEvent[] = [];
@@ -77,10 +81,17 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
           const userEmail = extractAttrString(attrs, ATTR.USER_EMAIL, '');
           const sessionId = extractAttrString(attrs, ATTR.SESSION_ID, '');
 
-          rawLogRows.push({
-            timestamp,
-            eventName,
-            raw: JSON.stringify(record),
+          rawLogRecords.push({
+            log: {
+              timeUnixNano: record.timeUnixNano ?? nowUnixNano(),
+              observedTimeUnixNano: record.observedTimeUnixNano,
+              traceId: record.traceId,
+              spanId: record.spanId,
+              flags: record.flags,
+              body: record.body?.stringValue,
+              droppedAttributesCount: record.droppedAttributesCount,
+            },
+            attributes: flattenAttributes(attrs),
           });
 
           recordCatalogObservation(catalogMap, {
@@ -164,7 +175,6 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
               speed: extractAttrString(attrs, ATTR.SPEED),
               effort: extractAttrString(attrs, ATTR.EFFORT),
               eventSequence: extractAttrInt(attrs, ATTR.EVENT_SEQUENCE),
-              costUsdMicros: extractAttrInt(attrs, ATTR.COST_USD_MICROS),
               requestId: extractAttrString(attrs, ATTR.REQUEST_ID),
             });
             continue;
@@ -284,9 +294,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
     const catalogRows = catalogMapToRows(catalogMap);
 
     await Promise.all([
-      ...chunkForInsert(rawLogs, rawLogRows).map((rows) =>
-        db.insert(rawLogs).values(rows),
-      ),
+      runBatch(db, rawLogStatements(db, rawLogRecords)),
       ...chunkForInsert(skillEvents, skillRows).map((rows) =>
         db.insert(skillEvents).values(rows),
       ),

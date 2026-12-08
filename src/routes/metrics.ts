@@ -3,20 +3,18 @@ import { drizzle } from 'drizzle-orm/d1';
 import {
   type InsertActiveTime,
   type InsertCostAmount,
-  type InsertRawMetric,
   type InsertSessionCount,
   type InsertTokenAmount,
   type InsertUsageEvent,
   activeTime,
   costAmounts,
   metricCatalog,
-  rawMetrics,
   sessionCounts,
   tokenAmounts,
   usageEvents,
 } from '../db/schema';
 import { chunk } from '../lib/array';
-import { chunkForInsert } from '../lib/d1';
+import { chunkForInsert, runBatch } from '../lib/d1';
 import { factory } from '../lib/factory';
 import {
   type CatalogEntry,
@@ -24,6 +22,12 @@ import {
   recordCatalogObservation,
 } from '../lib/catalog';
 import { resolvePluginIdFromAttrs } from '../lib/plugin';
+import {
+  type RawMetricRecord,
+  flattenAttributes,
+  nowUnixNano,
+  rawMetricStatements,
+} from '../lib/raw';
 import { upsertSession } from '../lib/session';
 import {
   ATTR,
@@ -46,7 +50,7 @@ const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
     const db = drizzle(c.env.claude_code_analytics_db);
     const pluginIdCache = new Map<string, number>();
 
-    const rawMetricRows: InsertRawMetric[] = [];
+    const rawMetricRecords: RawMetricRecord[] = [];
     const usageGroups = new Map<string, UsageEventGroup>();
     const sessionRows: InsertSessionCount[] = [];
     const activeTimeRows: InsertActiveTime[] = [];
@@ -80,10 +84,15 @@ const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
               '',
             );
 
-            rawMetricRows.push({
-              timestamp,
-              metricName,
-              raw: JSON.stringify(point),
+            const { asDouble, asInt } = dataPointValue(point);
+            rawMetricRecords.push({
+              metric: {
+                metricName,
+                timeUnixNano: point.timeUnixNano ?? nowUnixNano(),
+                startTimeUnixNano: point.startTimeUnixNano,
+                asDouble: asDouble ?? asInt,
+              },
+              attributes: flattenAttributes(pointAttrs),
             });
 
             recordCatalogObservation(catalogMap, {
@@ -199,9 +208,7 @@ const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
     const usageEventEntries = [...usageGroups.values()];
 
     await Promise.all([
-      ...chunkForInsert(rawMetrics, rawMetricRows).map((rows) =>
-        db.insert(rawMetrics).values(rows),
-      ),
+      runBatch(db, rawMetricStatements(db, rawMetricRecords)),
       ...chunkForInsert(sessionCounts, sessionRows).map((rows) =>
         db.insert(sessionCounts).values(rows),
       ),
