@@ -36,7 +36,7 @@ import {
   nanoToIso,
 } from '../lib/otlp';
 
-export const metricsRoute = new Hono<{ Bindings: Env }>();
+export const metricsRoute = new Hono<{ Bindings: CloudflareBindings }>();
 
 type UsageEventGroup = {
   row: InsertUsageEvent;

@@ -13,7 +13,7 @@
       "**/*.jsonc",
       "!node_modules",
       "!**/dist",
-      "!**/.cloudflare",
+      "!**/worker-configuration.d.ts",
       "!**/.wrangler"
     ]
   },
@@ -30,7 +30,7 @@
       "**/*.jsonc",
       "!node_modules",
       "!**/dist",
-      "!**/.cloudflare"
+      "!**/worker-configuration.d.ts"
     ]
   },
   "linter": {
