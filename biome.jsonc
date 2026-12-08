@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.4.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -36,13 +36,18 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "suspicious": {
         "noExplicitAny": "error",
         "noImplicitAnyLet": "error",
         "noEvolvingTypes": "error",
         "noImportCycles": "error",
-        "noUnusedExpressions": "error"
+        "noUnusedExpressions": "error",
+        "noUnnecessaryConditions": "error",
+        // .then() / .catch() のネストを禁止し async/await を促進
+        "noNestedPromises": "error",
+        // for...in を禁止(Object.keys/entries を使用)
+        "noForIn": "error"
       },
       "style": {
         "useConsistentTypeDefinitions": {
@@ -54,7 +59,9 @@
         "noParameterAssign": "error",
         "useConsistentArrayType": "error",
         "useArrayLiterals": "error",
-        "useBlockStatements": "error"
+        "useBlockStatements": "error",
+        // a = b = c のような連鎖代入を禁止
+        "noMultiAssign": "error"
       },
       "correctness": {
         "noUnresolvedImports": "off"
@@ -71,15 +78,8 @@
         }
       },
       "nursery": {
-        "noUnnecessaryConditions": "error",
         "noFloatingPromises": "error",
-        "noMisusedPromises": "error",
-        // .then() / .catch() のネストを禁止し async/await を促進
-        "noNestedPromises": "error",
-        // a = b = c のような連鎖代入を禁止
-        "noMultiAssign": "error",
-        // for...in を禁止(Object.keys/entries を使用)
-        "noForIn": "error"
+        "noMisusedPromises": "error"
       }
     }
   },
