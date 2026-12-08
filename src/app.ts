@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'hono/utils/buffer';
 import { type Env, factory } from './lib/factory';
 import { logsRoute } from './routes/logs';
 import { metricsRoute } from './routes/metrics';
+import { tracesRoute } from './routes/traces';
 
 const v1 = factory
   .createApp()
@@ -13,7 +14,8 @@ const v1 = factory
     }),
   )
   .route('/logs', logsRoute)
-  .route('/metrics', metricsRoute);
+  .route('/metrics', metricsRoute)
+  .route('/traces', tracesRoute);
 
 const app = factory
   .createApp()

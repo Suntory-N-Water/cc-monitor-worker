@@ -6,10 +6,10 @@ Worker をデプロイし、`~/.claude/settings.json` に送信先とトーク�
 
 ## 仕組み
 
-1. 手元の Claude Code が `POST /v1/logs` と `POST /v1/metrics` に OTLP（`http/json`）を送信する。
+1. 手元の Claude Code が `POST /v1/logs`、`POST /v1/metrics`、`POST /v1/traces` に OTLP（`http/json`）を送信する。
 2. Cloudflare Worker が Bearer 認証と Valibot によるペイロード検証を行う。
 3. 受信データを Cloudflare D1 に書き込む（生データ、受信カタログ、種別ごとの構造化テーブル）。
-4. 毎日 UTC 0:00 の Cron Trigger で、7日間を過ぎた生データ（`raw_logs`、`raw_metrics`）を自動削除する。
+4. 毎日 UTC 0:00 の Cron Trigger で、7日間を過ぎた生データ（`raw_logs`、`raw_metrics`、`raw_spans`）を自動削除する。
 
 <details>
 <summary>シーケンス図</summary>
@@ -68,6 +68,25 @@ sequenceDiagram
             W->>D1: INSERT active_time
         end
         W-->>CC: 200 { partialSuccess: {} }
+
+        CC->>W: POST /v1/traces<br/>Authorization: Bearer <token><br/>(OTLP http/json)
+        W->>W: Bearer 認証
+        W->>W: Valibot でペイロード検証
+        W->>D1: UPSERT sessions (session_id 単位)
+        W->>D1: INSERT raw_spans (全スパン)
+        W->>D1: INSERT spans (重複は無視)
+        alt claude_code.interaction
+            W->>D1: INSERT interaction_spans
+        else claude_code.llm_request
+            W->>D1: INSERT llm_request_spans
+        else claude_code.tool
+            W->>D1: INSERT tool_spans<br/>INSERT tool_outputs (tool.output イベント)
+        else claude_code.tool.execution
+            W->>D1: INSERT tool_execution_spans
+        else claude_code.tool.blocked_on_user
+            W->>D1: INSERT tool_blocked_on_user_spans
+        end
+        W-->>CC: 200 { partialSuccess: {} }
     end
 ```
 
@@ -122,10 +141,14 @@ bun run deploy
 {
   "env": {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
     "CLAUDE_CODE_OTEL_DIAG_STDERR": "1",
     "OTEL_LOG_TOOL_DETAILS": "1",
+    "OTEL_LOG_TOOL_CONTENT": "1",
+    "OTEL_LOG_USER_PROMPTS": "1",
     "OTEL_LOGS_EXPORTER": "otlp",
     "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_TRACES_EXPORTER": "otlp",
     "OTEL_METRICS_INCLUDE_VERSION": "true",
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
     "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
@@ -139,13 +162,16 @@ bun run deploy
 
 データは用途に応じて3種類のテーブルに分けて保存する。
 
-- 生データ（キャッチオールテーブル）: すべてのイベントを `raw_logs` に、すべてのメトリクス dataPoint を `raw_metrics` にそのまま保存する。未知の種別や新属性を確認する用途のため、保持期間は7日間としている。
+- 生データ（キャッチオールテーブル）: すべてのイベントを `raw_logs` に、すべてのメトリクス dataPoint を `raw_metrics` に、すべてのスパンを `raw_spans` にそのまま保存する。未知の種別や新属性を確認する用途のため、保持期間は7日間としている。
 - 受信カタログ: 受信したすべての `event_name` と `metric_name` について、初回・直近の受信時刻とアプリバージョンを `event_catalog`・`metric_catalog` に記録する。こちらは保持期間を設けず残し続ける。
 - 構造化テーブル: 既知のイベントとメトリクスを分析しやすい形に展開して長期保持する。`user_email`、`app_version`、`entrypoint`、`terminal_type` といったセッション共通の情報は `sessions` に集約し、各テーブルから `session_id` で参照する。プラグイン情報は `plugins` マスタに集約する。
 
 補足事項:
 
-- `user_prompt` の本文は Claude Code 側で `<REDACTED>` に置換されて届くため、保存するのは文字数（`prompt_length`）のみである。
+- `user_prompt` イベントの構造化テーブルには文字数（`prompt_length`）のみを保存する。`OTEL_LOG_USER_PROMPTS=1` のときの本文と `assistant_response` の本文は `raw_logs` に7日間残る。プロンプト本文は `interaction_spans.user_prompt` に期限なしで残る。
+- 属性の文字列は 262144 字まで受け付ける。Claude Code は本文を `CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH`（既定 61440）で切り詰めて送る。
+- スパンは子が親より先に別のリクエストで届くことがあるため、`spans.parent_span_id` には外部キーを張らない。ルートスパンの `parent_span_id` は空文字である。再送されたスパンは主キー `(trace_id, span_id)` の重複として無視する。
+- `tool_outputs` は、集計で走査する `tool_spans` から大きな本文を分けたテーブルで、保持期間を設けない。
 - `app.entrypoint` と `terminal.type` は `/v1/metrics` の dataPoint に含まれないため、メトリクス受信時の `sessions` 更新では既存の値を維持する。
 
 ### イベント（`/v1/logs`）
@@ -173,6 +199,17 @@ bun run deploy
 | `claude_code.token.usage` | `usage_events` / `token_amounts` | 使用イベントごとのトークン消費量 |
 | `claude_code.session.count` | `session_counts` | セッション数 |
 | `claude_code.active_time.total` | `active_time` | アクティブ時間 |
+
+### トレース（`/v1/traces`）
+
+| スパン名 | 保存先テーブル | 内容 |
+| --- | --- | --- |
+| 全スパン | `raw_spans` / `spans` | 生データ（7日間保持）と、親子をたどるための共通項目 |
+| `claude_code.interaction` | `interaction_spans` | ユーザー入力1回分の処理（プロンプト本文を含む） |
+| `claude_code.llm_request` | `llm_request_spans` | API リクエスト1回分（モデル、トークン、TTFT など） |
+| `claude_code.tool` | `tool_spans` / `tool_outputs` | ツール呼び出しと、`tool.output` イベントの出力本文 |
+| `claude_code.tool.execution` | `tool_execution_spans` | ツール本体の実行時間と成否 |
+| `claude_code.tool.blocked_on_user` | `tool_blocked_on_user_spans` | 許可待ちの時間と判断 |
 
 <details>
 <summary>ER 図</summary>
@@ -392,6 +429,100 @@ erDiagram
         text last_seen_version
     }
 
+    raw_spans {
+        int id PK
+        text timestamp
+        text span_name
+        text raw
+    }
+
+    spans {
+        text trace_id PK
+        text span_id PK
+        text parent_span_id
+        text name
+        text session_id FK
+        text start_time
+        text end_time
+        int status_code
+        text status_message
+    }
+
+    interaction_spans {
+        text trace_id PK
+        text span_id PK
+        text user_prompt
+        int user_prompt_length
+        int interaction_sequence
+        text parent_source
+        int duration_ms
+    }
+
+    llm_request_spans {
+        text trace_id PK
+        text span_id PK
+        text model
+        text query_source
+        text agent_id
+        int duration_ms
+        int ttft_ms
+        int input_tokens
+        int output_tokens
+        int cache_read_tokens
+        int cache_creation_tokens
+        text request_id
+        int success
+        text stop_reason
+    }
+
+    tool_spans {
+        text trace_id PK
+        text span_id PK
+        text tool_name
+        text tool_use_id
+        int duration_ms
+        int result_tokens
+        text file_path
+        text full_command
+        text skill_name
+        text subagent_type
+    }
+
+    tool_execution_spans {
+        text trace_id PK
+        text span_id PK
+        text tool_use_id
+        int duration_ms
+        int success
+        text error
+    }
+
+    tool_blocked_on_user_spans {
+        text trace_id PK
+        text span_id PK
+        int duration_ms
+        text decision
+        text source
+    }
+
+    tool_outputs {
+        text trace_id PK
+        text span_id PK
+        text timestamp
+        text content
+        text output
+        text diff
+        text file_path
+        text bash_command
+    }
+
+    sessions ||--o{ spans : "session_id"
+    spans ||--o| interaction_spans : "trace_id, span_id"
+    spans ||--o| llm_request_spans : "trace_id, span_id"
+    spans ||--o| tool_spans : "trace_id, span_id"
+    spans ||--o| tool_execution_spans : "trace_id, span_id"
+    spans ||--o| tool_blocked_on_user_spans : "trace_id, span_id"
+    spans ||--o| tool_outputs : "trace_id, span_id"
     sessions ||--o{ skill_events : "session_id"
     sessions ||--o{ plugin_events : "session_id"
     sessions ||--o{ api_requests : "session_id"
@@ -477,6 +608,7 @@ LIMIT 10;
 | `bun run dev` | ローカルサーバーを起動する |
 | `bun run dev --test-scheduled` | Cron ハンドラーのローカルテストを有効にして起動する |
 | `bun run ai-check` | フォーマット、Lint、型チェックを一括実行する |
+| `bun run test` | テストを実行する |
 | `bun run db:generate` | スキーマ変更からマイグレーションを生成する |
 | `bun run db:migrate:local` | ローカル D1 にマイグレーションを適用する |
 | `bun run db:migrate:remote` | 本番 D1 にマイグレーションを適用する |

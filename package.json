@@ -14,6 +14,7 @@
     "lint:unsafe-fix": "biome lint --write --unsafe .",
     "type-check": "tsc --noEmit",
     "type-check:ai": "tsc --noEmit 2>&1",
+    "test": "bun test",
     "ai-check": "bun run format && bun run lint:ai && bun run type-check:ai",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "bunx wrangler d1 migrations apply claude-code-analytics-db --local",

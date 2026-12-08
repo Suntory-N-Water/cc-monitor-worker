@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/d1';
 import { lt } from 'drizzle-orm';
 import app from './app';
-import { rawLogs, rawMetrics } from './db/schema';
+import { rawLogs, rawMetrics, rawSpans } from './db/schema';
 
 export default {
   fetch: app.fetch,
@@ -11,6 +11,7 @@ export default {
     await Promise.all([
       db.delete(rawLogs).where(lt(rawLogs.timestamp, cutoff)),
       db.delete(rawMetrics).where(lt(rawMetrics.timestamp, cutoff)),
+      db.delete(rawSpans).where(lt(rawSpans.timestamp, cutoff)),
     ]);
   },
 } satisfies ExportedHandler<CloudflareBindings>;

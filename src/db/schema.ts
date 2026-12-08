@@ -1,4 +1,5 @@
 import {
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -392,7 +393,238 @@ export const toolDecisions = sqliteTable(
   ],
 );
 
+export const rawSpans = sqliteTable(
+  'raw_spans',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    timestamp: text('timestamp').notNull(),
+    spanName: text('span_name').notNull(),
+    raw: text('raw').notNull(),
+  },
+  (t) => [
+    index('raw_spans_timestamp_idx').on(t.timestamp),
+    index('raw_spans_span_name_idx').on(t.spanName),
+  ],
+);
+
+// 子スパンが親より先に届くため、parent_span_id には外部キーを張らない。
+// 再送されたスパンを重複させないよう、(trace_id, span_id) を主キーにする
+export const spans = sqliteTable(
+  'spans',
+  {
+    traceId: text('trace_id').notNull(),
+    spanId: text('span_id').notNull(),
+    // ルートスパンは空文字
+    parentSpanId: text('parent_span_id').notNull().default(''),
+    name: text('name').notNull(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id),
+    startTime: text('start_time').notNull(),
+    endTime: text('end_time').notNull(),
+    // OTLP の status.code(0: UNSET、1: OK、2: ERROR)
+    statusCode: integer('status_code').notNull().default(0),
+    statusMessage: text('status_message').notNull().default(''),
+  },
+  (t) => [
+    primaryKey({ columns: [t.traceId, t.spanId], name: 'spans_pk' }),
+    index('spans_start_time_idx').on(t.startTime),
+    index('spans_session_time_idx').on(t.sessionId, t.startTime),
+    index('spans_name_time_idx').on(t.name, t.startTime),
+  ],
+);
+
+const spanKey = () => ({
+  traceId: text('trace_id').notNull(),
+  spanId: text('span_id').notNull(),
+});
+
+export const interactionSpans = sqliteTable(
+  'interaction_spans',
+  {
+    ...spanKey(),
+    // OTEL_LOG_USER_PROMPTS が無効なときは <REDACTED>
+    userPrompt: text('user_prompt').notNull(),
+    userPromptLength: integer('user_prompt_length').notNull(),
+    interactionSequence: integer('interaction_sequence').notNull(),
+    parentSource: text('parent_source'),
+    durationMs: integer('duration_ms').notNull(),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.traceId, t.spanId],
+      name: 'interaction_spans_pk',
+    }),
+    foreignKey({
+      columns: [t.traceId, t.spanId],
+      foreignColumns: [spans.traceId, spans.spanId],
+      name: 'interaction_spans_span_fk',
+    }),
+  ],
+);
+
+export const llmRequestSpans = sqliteTable(
+  'llm_request_spans',
+  {
+    ...spanKey(),
+    model: text('model').notNull(),
+    querySource: text('query_source'),
+    querySourceSafe: text('query_source_safe'),
+    agentId: text('agent_id'),
+    parentAgentId: text('parent_agent_id'),
+    workflowRunId: text('workflow_run_id'),
+    workflowName: text('workflow_name'),
+    speed: text('speed'),
+    effort: text('effort'),
+    llmRequestContext: text('llm_request_context'),
+    durationMs: integer('duration_ms').notNull(),
+    ttftMs: integer('ttft_ms'),
+    firstContentMs: integer('first_content_ms'),
+    inputTokens: integer('input_tokens').notNull(),
+    outputTokens: integer('output_tokens').notNull(),
+    cacheReadTokens: integer('cache_read_tokens').notNull(),
+    cacheCreationTokens: integer('cache_creation_tokens').notNull(),
+    requestId: text('request_id'),
+    clientRequestId: text('client_request_id'),
+    attempt: integer('attempt').notNull(),
+    success: integer('success', { mode: 'boolean' }).notNull(),
+    statusCode: integer('status_code'),
+    error: text('error'),
+    errorClass: text('error_class'),
+    hasToolCall: integer('has_tool_call', { mode: 'boolean' }),
+    stopReason: text('stop_reason'),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.traceId, t.spanId],
+      name: 'llm_request_spans_pk',
+    }),
+    foreignKey({
+      columns: [t.traceId, t.spanId],
+      foreignColumns: [spans.traceId, spans.spanId],
+      name: 'llm_request_spans_span_fk',
+    }),
+    index('llm_request_spans_request_id_idx').on(t.requestId),
+    index('llm_request_spans_model_idx').on(t.model),
+  ],
+);
+
+export const toolSpans = sqliteTable(
+  'tool_spans',
+  {
+    ...spanKey(),
+    toolName: text('tool_name').notNull(),
+    toolNameSafe: text('tool_name_safe'),
+    toolUseId: text('tool_use_id').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    resultTokens: integer('result_tokens'),
+    bashCommandClass: text('bash_command_class'),
+    bashArgv0: text('bash_argv0'),
+    agentId: text('agent_id'),
+    parentAgentId: text('parent_agent_id'),
+    workflowRunId: text('workflow_run_id'),
+    workflowName: text('workflow_name'),
+    filePath: text('file_path'),
+    fullCommand: text('full_command'),
+    skillName: text('skill_name'),
+    subagentType: text('subagent_type'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.traceId, t.spanId], name: 'tool_spans_pk' }),
+    foreignKey({
+      columns: [t.traceId, t.spanId],
+      foreignColumns: [spans.traceId, spans.spanId],
+      name: 'tool_spans_span_fk',
+    }),
+    index('tool_spans_tool_name_idx').on(t.toolName),
+    index('tool_spans_tool_use_id_idx').on(t.toolUseId),
+  ],
+);
+
+export const toolExecutionSpans = sqliteTable(
+  'tool_execution_spans',
+  {
+    ...spanKey(),
+    toolUseId: text('tool_use_id').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    success: integer('success', { mode: 'boolean' }).notNull(),
+    error: text('error'),
+    errorClass: text('error_class'),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.traceId, t.spanId],
+      name: 'tool_execution_spans_pk',
+    }),
+    foreignKey({
+      columns: [t.traceId, t.spanId],
+      foreignColumns: [spans.traceId, spans.spanId],
+      name: 'tool_execution_spans_span_fk',
+    }),
+    index('tool_execution_spans_tool_use_id_idx').on(t.toolUseId),
+  ],
+);
+
+export const toolBlockedOnUserSpans = sqliteTable(
+  'tool_blocked_on_user_spans',
+  {
+    ...spanKey(),
+    durationMs: integer('duration_ms').notNull(),
+    decision: text('decision').notNull(),
+    source: text('source'),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.traceId, t.spanId],
+      name: 'tool_blocked_on_user_spans_pk',
+    }),
+    foreignKey({
+      columns: [t.traceId, t.spanId],
+      foreignColumns: [spans.traceId, spans.spanId],
+      name: 'tool_blocked_on_user_spans_span_fk',
+    }),
+  ],
+);
+
+// tool.output スパンイベントの本文(1 属性あたり最大 60KB)。
+// 集計で走査する tool_spans から分け、本文を読むときだけ主キーで引く
+export const toolOutputs = sqliteTable(
+  'tool_outputs',
+  {
+    ...spanKey(),
+    timestamp: text('timestamp').notNull(),
+    content: text('content'),
+    contentTruncated: integer('content_truncated', { mode: 'boolean' }),
+    contentOriginalLength: integer('content_original_length'),
+    output: text('output'),
+    outputTruncated: integer('output_truncated', { mode: 'boolean' }),
+    outputOriginalLength: integer('output_original_length'),
+    diff: text('diff'),
+    diffTruncated: integer('diff_truncated', { mode: 'boolean' }),
+    diffOriginalLength: integer('diff_original_length'),
+    filePath: text('file_path'),
+    bashCommand: text('bash_command'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.traceId, t.spanId], name: 'tool_outputs_pk' }),
+    foreignKey({
+      columns: [t.traceId, t.spanId],
+      foreignColumns: [spans.traceId, spans.spanId],
+      name: 'tool_outputs_span_fk',
+    }),
+  ],
+);
+
 export type InsertRawLog = typeof rawLogs.$inferInsert;
+export type InsertRawSpan = typeof rawSpans.$inferInsert;
+export type InsertSpan = typeof spans.$inferInsert;
+export type InsertInteractionSpan = typeof interactionSpans.$inferInsert;
+export type InsertLlmRequestSpan = typeof llmRequestSpans.$inferInsert;
+export type InsertToolSpan = typeof toolSpans.$inferInsert;
+export type InsertToolExecutionSpan = typeof toolExecutionSpans.$inferInsert;
+export type InsertToolBlockedOnUserSpan =
+  typeof toolBlockedOnUserSpans.$inferInsert;
+export type InsertToolOutput = typeof toolOutputs.$inferInsert;
 export type InsertRawMetric = typeof rawMetrics.$inferInsert;
 export type InsertSession = typeof sessions.$inferInsert;
 export type InsertSkillEvent = typeof skillEvents.$inferInsert;

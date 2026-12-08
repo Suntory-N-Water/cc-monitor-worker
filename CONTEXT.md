@@ -14,6 +14,10 @@ _Avoid_: ログ、ログレコード
 Claude Code が `/v1/metrics` エンドポイントに送信する OTLP メトリクスの dataPoint 一件。`metric.name`（例：`claude_code.cost.usage`）で種別を識別する。
 _Avoid_: 集計値
 
+**スパン（Span）**:
+Claude Code が `/v1/traces` エンドポイントに送信する OTLP スパン一件。`name`（例：`claude_code.tool`）で種別を識別し、`trace_id` と `parent_span_id` で親子をたどる。
+_Avoid_: トレース（トレースは同じ `trace_id` を持つスパンの集まりを指す）
+
 **既知イベント / 既知メトリクス**:
 `EVENT` / `METRIC` 定数に定義されており、構造化テーブルへの抽出ロジックが実装済みの種別。
 
@@ -27,7 +31,7 @@ _Avoid_: 集計値
 _Avoid_: メインテーブル、分析テーブル
 
 **キャッチオールテーブル（Catch-all Tables）**:
-既知・未知を問わず全レコードを受け取る生ストレージ（`raw_logs`、`raw_metrics`）。`timestamp`（TTL削除用）・`event_name` or `metric_name`（絞り込み用）・`raw`（フル JSON）の3カラムのみ持ち、保存期間は7日間。未知イベントの発見や既知イベントへの新属性追加の検知が目的。
+既知・未知を問わず全レコードを受け取る生ストレージ（`raw_logs`、`raw_metrics`、`raw_spans`）。`timestamp`（TTL削除用）・`event_name`、`metric_name`、`span_name`（絞り込み用）・`raw`（フル JSON）の3カラムのみ持ち、保存期間は7日間。未知イベントの発見や既知イベントへの新属性追加の検知が目的。
 _Avoid_: rawテーブル、一時テーブル
 
 **保存期間（Retention）**:

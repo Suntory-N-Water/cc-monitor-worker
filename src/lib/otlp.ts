@@ -1,10 +1,49 @@
 import * as v from 'valibot';
 
-const OtlpAnyValueSchema = v.object({
-  stringValue: v.optional(v.pipe(v.string(), v.maxLength(4096))),
+// 本文を持つ属性(assistant_response の response、tool.output の content など)は
+// CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH(既定 61440)で切り詰められて届く。
+// 利用者が上限を上げても受け取れるよう、公式ドキュメントの例と同じ 262144 を上限にする。
+// UTF-8 で最大 768KB になり、D1 の 1 値あたりの上限(2MB)に収まる
+const MAX_STRING_VALUE_LENGTH = 262_144;
+
+type OtlpAnyValue = {
+  stringValue?: string | undefined;
+  intValue?: string | number | undefined;
+  doubleValue?: number | undefined;
+  boolValue?: boolean | undefined;
+  bytesValue?: string | undefined;
+  arrayValue?: { values?: OtlpAnyValue[] | undefined } | undefined;
+  kvlistValue?:
+    | { values?: { key: string; value: OtlpAnyValue }[] | undefined }
+    | undefined;
+};
+
+const OtlpAnyValueSchema: v.GenericSchema<OtlpAnyValue> = v.object({
+  stringValue: v.optional(
+    v.pipe(v.string(), v.maxLength(MAX_STRING_VALUE_LENGTH)),
+  ),
   intValue: v.optional(v.union([v.string(), v.number()])),
   doubleValue: v.optional(v.number()),
   boolValue: v.optional(v.boolean()),
+  bytesValue: v.optional(v.string()),
+  // gen_ai.response.finish_reasons などは文字列の配列で届く
+  arrayValue: v.optional(
+    v.object({
+      values: v.optional(v.array(v.lazy(() => OtlpAnyValueSchema))),
+    }),
+  ),
+  kvlistValue: v.optional(
+    v.object({
+      values: v.optional(
+        v.array(
+          v.object({
+            key: v.string(),
+            value: v.lazy(() => OtlpAnyValueSchema),
+          }),
+        ),
+      ),
+    }),
+  ),
 });
 
 const OtlpAttributeSchema = v.object({
@@ -16,7 +55,8 @@ const OtlpResourceSchema = v.object({
   attributes: v.optional(v.array(OtlpAttributeSchema)),
 });
 
-const OtlpLogRecordSchema = v.object({
+// raw_logs にレコード全体(traceId・spanId・body を含む)を残すため、未定義のキーも落とさない
+const OtlpLogRecordSchema = v.looseObject({
   timeUnixNano: v.optional(v.string()),
   attributes: v.optional(v.array(OtlpAttributeSchema)),
 });
@@ -65,8 +105,47 @@ export const OtlpMetricsPayloadSchema = v.object({
   resourceMetrics: v.optional(v.array(OtlpResourceMetricSchema)),
 });
 
+const OtlpSpanEventSchema = v.looseObject({
+  timeUnixNano: v.optional(v.string()),
+  name: v.string(),
+  attributes: v.optional(v.array(OtlpAttributeSchema)),
+});
+
+// raw_spans にスパン全体(links・flags など)を残すため、未定義のキーも落とさない
+const OtlpSpanSchema = v.looseObject({
+  traceId: v.pipe(v.string(), v.maxLength(64)),
+  spanId: v.pipe(v.string(), v.maxLength(32)),
+  parentSpanId: v.optional(v.pipe(v.string(), v.maxLength(32))),
+  name: v.string(),
+  startTimeUnixNano: v.optional(v.string()),
+  endTimeUnixNano: v.optional(v.string()),
+  attributes: v.optional(v.array(OtlpAttributeSchema)),
+  events: v.optional(v.array(OtlpSpanEventSchema)),
+  status: v.optional(
+    v.object({
+      code: v.optional(v.number()),
+      message: v.optional(v.string()),
+    }),
+  ),
+});
+
+const OtlpScopeSpanSchema = v.object({
+  spans: v.optional(v.array(OtlpSpanSchema)),
+});
+
+const OtlpResourceSpanSchema = v.object({
+  resource: v.optional(OtlpResourceSchema),
+  scopeSpans: v.optional(v.array(OtlpScopeSpanSchema)),
+});
+
+export const OtlpTracesPayloadSchema = v.object({
+  resourceSpans: v.optional(v.array(OtlpResourceSpanSchema)),
+});
+
 export type OtlpAttribute = v.InferOutput<typeof OtlpAttributeSchema>;
 export type OtlpDataPoint = v.InferOutput<typeof OtlpDataPointSchema>;
+export type OtlpSpan = v.InferOutput<typeof OtlpSpanSchema>;
+export type OtlpTracesPayload = v.InferOutput<typeof OtlpTracesPayloadSchema>;
 
 export const ATTR = {
   USER_EMAIL: 'user.email',
@@ -127,6 +206,55 @@ export const ATTR = {
   TOTAL_TOOL_USES: 'total_tool_uses',
   FINAL_MODEL: 'final_model',
   MODEL_SWAPPED: 'model_swapped',
+  // スパン属性(https://code.claude.com/docs/en/monitoring-usage#span-attributes)
+  USER_PROMPT: 'user_prompt',
+  USER_PROMPT_LENGTH: 'user_prompt_length',
+  INTERACTION_SEQUENCE: 'interaction.sequence',
+  PARENT_SOURCE: 'parent.source',
+  INTERACTION_DURATION_MS: 'interaction.duration_ms',
+  QUERY_SOURCE_SAFE: 'query_source_safe',
+  AGENT_ID: 'agent_id',
+  PARENT_AGENT_ID: 'parent_agent_id',
+  WORKFLOW_RUN_ID: 'workflow.run_id',
+  WORKFLOW_NAME: 'workflow.name',
+  LLM_REQUEST_CONTEXT: 'llm_request.context',
+  TTFT_MS: 'ttft_ms',
+  FIRST_CONTENT_MS: 'first_content_ms',
+  CLIENT_REQUEST_ID: 'client_request_id',
+  ERROR_CLASS: 'error_class',
+  RESPONSE_HAS_TOOL_CALL: 'response.has_tool_call',
+  STOP_REASON: 'stop_reason',
+  TOOL_NAME_SAFE: 'tool_name_safe',
+  BASH_COMMAND_CLASS: 'bash_command_class',
+  BASH_ARGV0: 'bash_argv0',
+  RESULT_TOKENS: 'result_tokens',
+  FILE_PATH: 'file_path',
+  FULL_COMMAND: 'full_command',
+  SKILL_NAME_SPAN: 'skill_name',
+  SUBAGENT_TYPE: 'subagent_type',
+  // tool.output スパンイベントの属性
+  CONTENT: 'content',
+  CONTENT_TRUNCATED: 'content_truncated',
+  CONTENT_ORIGINAL_LENGTH: 'content_original_length',
+  OUTPUT: 'output',
+  OUTPUT_TRUNCATED: 'output_truncated',
+  OUTPUT_ORIGINAL_LENGTH: 'output_original_length',
+  DIFF: 'diff',
+  DIFF_TRUNCATED: 'diff_truncated',
+  DIFF_ORIGINAL_LENGTH: 'diff_original_length',
+  BASH_COMMAND: 'bash_command',
+} as const;
+
+export const SPAN = {
+  INTERACTION: 'claude_code.interaction',
+  LLM_REQUEST: 'claude_code.llm_request',
+  TOOL: 'claude_code.tool',
+  TOOL_BLOCKED_ON_USER: 'claude_code.tool.blocked_on_user',
+  TOOL_EXECUTION: 'claude_code.tool.execution',
+} as const;
+
+export const SPAN_EVENT = {
+  TOOL_OUTPUT: 'tool.output',
 } as const;
 
 export const EVENT = {
