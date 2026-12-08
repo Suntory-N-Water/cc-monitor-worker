@@ -1,12 +1,12 @@
 # cc-monitor-worker
 
-Claude Code の Skill 利用状況を収集する Cloudflare Worker。
-各メンバーの Claude Code クライアントが OTLP(OpenTelemetry Protocol)形式でログ・メトリクスを自動送信し、Cloudflare D1(SQLite)に蓄積する。
+自分のClaude CodeのSkill利用状況を収集するCloudflare Worker。
+手元のClaude CodeがOTLP(OpenTelemetry Protocol)形式でログ・メトリクスを自動送信し、自分のCloudflare D1(SQLite)に蓄積する。
 
 ## アーキテクチャ
 
 ```
-各メンバーの Claude Code
+手元の Claude Code
   ↓ POST /v1/logs・/v1/metrics(OTLP http/json)
   ↓ Authorization: Bearer <token>
 Cloudflare Worker(このリポジトリ)
@@ -35,18 +35,17 @@ Cloudflare D1(SQLite)
   └── metric_catalog   metric_name ごとに初回・直近の受信時刻とバージョンを記録(保持期間なし)
 ```
 
-メンバー側の作業は不要。管理者が claude.ai Admin Settings で managed settings を配布するだけで自動収集が始まる。
+Workerをデプロイし、`~/.claude/settings.json`に送信先とトークンを書き足すだけで自動収集が始まる。
 
 ### システムフロー
 
 ```mermaid
 sequenceDiagram
-    participant CC as Claude Code<br/>(各メンバー)
-    participant Admin as 管理者<br/>(claude.ai Admin)
+    participant CC as Claude Code<br/>(手元)
     participant W as Cloudflare Worker
     participant D1 as Cloudflare D1<br/>(SQLite)
 
-    Admin->>CC: managed settings 配布<br/>(OTLP エンドポイント・Bearer トークン)
+    Note over CC: ~/.claude/settings.json から<br/>OTLP エンドポイント・Bearer トークンを読み込む
 
     loop セッション中・定期送信
         CC->>W: POST /v1/logs<br/>Authorization: Bearer <token><br/>(OTLP http/json)
@@ -399,33 +398,9 @@ bun run db:migrate:remote
 bun run deploy
 ```
 
-## Claude Code クライアント側の設定
+## Claude Code側の設定
 
-### Teams / Enterprise: managed settings(推奨)
-
-claude.ai の Admin Settings > Claude Code > Managed settings に投入する JSON。
-メンバーの Claude Code が起動時・1時間ごとに自動受信するため、個別連絡は不要。
-
-```json
-{
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "CLAUDE_CODE_OTEL_DIAG_STDERR": "1",
-    "OTEL_LOG_TOOL_DETAILS": "1",
-    "OTEL_LOGS_EXPORTER": "otlp",
-    "OTEL_METRICS_EXPORTER": "otlp",
-    "OTEL_METRICS_INCLUDE_VERSION": "true",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-    "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://cc-monitor-worker.<account>.workers.dev",
-    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer <登録したトークン>"
-  }
-}
-```
-
-### 個人プラン・自分だけ収集したい場合
-
-`~/.claude/settings.json` に追記する。既存の設定がある場合は `env` キーをマージする。
+`~/.claude/settings.json`に追記する。既存の設定がある場合は`env`キーをマージする。次回のClaude Code起動から送信が始まる。
 
 ```json
 {
@@ -463,11 +438,10 @@ claude.ai の Admin Settings > Claude Code > Managed settings に投入する JS
 SELECT skill_name, COUNT(*) AS cnt FROM skill_events
 GROUP BY skill_name ORDER BY cnt DESC;
 
--- ユーザー別・Skill 別
-SELECT s.user_email, e.skill_name, COUNT(*) AS cnt
-FROM skill_events e
-JOIN sessions s ON s.id = e.session_id
-GROUP BY s.user_email, e.skill_name ORDER BY cnt DESC;
+-- 日別・Skill別
+SELECT date(timestamp) AS day, skill_name, COUNT(*) AS cnt
+FROM skill_events
+GROUP BY day, skill_name ORDER BY day DESC, cnt DESC;
 
 -- Plugin 別のコスト合計
 SELECT p.plugin_name, SUM(ca.cost_usd) AS total_usd
@@ -540,4 +514,4 @@ bun run db:migrate:remote  # 本番反映
 漏洩時は以下の手順で更新する:
 
 1. `bunx wrangler secret put OTEL_BEARER_TOKEN` で新しい値を登録
-2. claude.ai Admin Settings の managed settings を新しいトークンで更新
+2. `~/.claude/settings.json`の`OTEL_EXPORTER_OTLP_HEADERS`を新しいトークンで更新
