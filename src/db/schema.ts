@@ -407,14 +407,11 @@ export const rawSpans = sqliteTable(
   ],
 );
 
-// 子スパンが親より先に届くため、parent_span_id には外部キーを張らない。
-// 再送されたスパンを重複させないよう、(trace_id, span_id) を主キーにする
 export const spans = sqliteTable(
   'spans',
   {
     traceId: text('trace_id').notNull(),
     spanId: text('span_id').notNull(),
-    // ルートスパンは空文字
     parentSpanId: text('parent_span_id').notNull().default(''),
     name: text('name').notNull(),
     sessionId: text('session_id')
@@ -422,7 +419,6 @@ export const spans = sqliteTable(
       .references(() => sessions.id),
     startTime: text('start_time').notNull(),
     endTime: text('end_time').notNull(),
-    // OTLP の status.code(0: UNSET、1: OK、2: ERROR)
     statusCode: integer('status_code').notNull().default(0),
     statusMessage: text('status_message').notNull().default(''),
   },
@@ -443,7 +439,6 @@ export const interactionSpans = sqliteTable(
   'interaction_spans',
   {
     ...spanKey(),
-    // OTEL_LOG_USER_PROMPTS が無効なときは <REDACTED>
     userPrompt: text('user_prompt').notNull(),
     userPromptLength: integer('user_prompt_length').notNull(),
     interactionSequence: integer('interaction_sequence').notNull(),
@@ -586,8 +581,6 @@ export const toolBlockedOnUserSpans = sqliteTable(
   ],
 );
 
-// tool.output スパンイベントの本文(1 属性あたり最大 60KB)。
-// 集計で走査する tool_spans から分け、本文を読むときだけ主キーで引く
 export const toolOutputs = sqliteTable(
   'tool_outputs',
   {

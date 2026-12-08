@@ -4,7 +4,6 @@ import { OtlpLogsPayloadSchema } from './otlp';
 
 describe('OtlpLogsPayloadSchema', () => {
   it('assistant_response の本文が既定の上限 61440 字のとき、ログを受け付けること', () => {
-    // CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH の既定値(61440)ちょうどの本文
     const response = 'あ'.repeat(61440);
     const payload = {
       resourceLogs: [

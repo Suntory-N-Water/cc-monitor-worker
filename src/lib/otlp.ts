@@ -1,9 +1,5 @@
 import * as v from 'valibot';
 
-// 本文を持つ属性(assistant_response の response、tool.output の content など)は
-// CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH(既定 61440)で切り詰められて届く。
-// 利用者が上限を上げても受け取れるよう、公式ドキュメントの例と同じ 262144 を上限にする。
-// UTF-8 で最大 768KB になり、D1 の 1 値あたりの上限(2MB)に収まる
 const MAX_STRING_VALUE_LENGTH = 262_144;
 
 type OtlpAnyValue = {
@@ -26,7 +22,6 @@ const OtlpAnyValueSchema: v.GenericSchema<OtlpAnyValue> = v.object({
   doubleValue: v.optional(v.number()),
   boolValue: v.optional(v.boolean()),
   bytesValue: v.optional(v.string()),
-  // gen_ai.response.finish_reasons などは文字列の配列で届く
   arrayValue: v.optional(
     v.object({
       values: v.optional(v.array(v.lazy(() => OtlpAnyValueSchema))),
@@ -55,7 +50,6 @@ const OtlpResourceSchema = v.object({
   attributes: v.optional(v.array(OtlpAttributeSchema)),
 });
 
-// raw_logs にレコード全体(traceId・spanId・body を含む)を残すため、未定義のキーも落とさない
 const OtlpLogRecordSchema = v.looseObject({
   timeUnixNano: v.optional(v.string()),
   attributes: v.optional(v.array(OtlpAttributeSchema)),
@@ -111,7 +105,6 @@ const OtlpSpanEventSchema = v.looseObject({
   attributes: v.optional(v.array(OtlpAttributeSchema)),
 });
 
-// raw_spans にスパン全体(links・flags など)を残すため、未定義のキーも落とさない
 const OtlpSpanSchema = v.looseObject({
   traceId: v.pipe(v.string(), v.maxLength(64)),
   spanId: v.pipe(v.string(), v.maxLength(32)),
@@ -206,7 +199,6 @@ export const ATTR = {
   TOTAL_TOOL_USES: 'total_tool_uses',
   FINAL_MODEL: 'final_model',
   MODEL_SWAPPED: 'model_swapped',
-  // スパン属性(https://code.claude.com/docs/en/monitoring-usage#span-attributes)
   USER_PROMPT: 'user_prompt',
   USER_PROMPT_LENGTH: 'user_prompt_length',
   INTERACTION_SEQUENCE: 'interaction.sequence',
@@ -232,7 +224,6 @@ export const ATTR = {
   FULL_COMMAND: 'full_command',
   SKILL_NAME_SPAN: 'skill_name',
   SUBAGENT_TYPE: 'subagent_type',
-  // tool.output スパンイベントの属性
   CONTENT: 'content',
   CONTENT_TRUNCATED: 'content_truncated',
   CONTENT_ORIGINAL_LENGTH: 'content_original_length',

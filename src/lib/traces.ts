@@ -41,7 +41,6 @@ export type TraceRows = {
   toolOutputs: InsertToolOutput[];
 };
 
-// OTLP のトレース 1 リクエストを、テーブルごとの INSERT 行へ振り分ける
 export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
   const rows: TraceRows = {
     rawSpans: [],

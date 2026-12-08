@@ -21,8 +21,6 @@ const standardAttrs = [
   attr('app.version', '2.1.339'),
 ];
 
-// Claude Code 2.1.339 が実際に送ったペイロードの形を、値だけ匿名化して再現した。
-// 親の interaction スパンは、子の tool スパンより後のバッチで届く
 const childBatch = {
   resourceSpans: [
     {
@@ -108,8 +106,6 @@ describe('buildTraceRows', () => {
     const childRows = buildTraceRows(child);
     const parentRows = buildTraceRows(parent);
 
-    // 実データでは timeUnixNano 1796741478792000000 の event.timestamp が
-    // 2026-12-08T14:51:18.792Z だった。開始時刻はそこから 1117.727 秒後
     expect(childRows.spans).toEqual([
       {
         traceId: TRACE_ID,
