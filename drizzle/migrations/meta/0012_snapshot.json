@@ -46,17 +46,12 @@
       "indexes": {
         "active_time_timestamp_idx": {
           "name": "active_time_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "active_time_session_time_idx": {
           "name": "active_time_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         }
       },
@@ -65,12 +60,8 @@
           "name": "active_time_session_id_sessions_id_fk",
           "tableFrom": "active_time",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -156,24 +147,17 @@
       "indexes": {
         "api_errors_timestamp_idx": {
           "name": "api_errors_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "api_errors_session_time_idx": {
           "name": "api_errors_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "api_errors_status_code_idx": {
           "name": "api_errors_status_code_idx",
-          "columns": [
-            "status_code"
-          ],
+          "columns": ["status_code"],
           "isUnique": false
         }
       },
@@ -182,12 +166,8 @@
           "name": "api_errors_session_id_sessions_id_fk",
           "tableFrom": "api_errors",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -322,31 +302,22 @@
       "indexes": {
         "api_requests_timestamp_idx": {
           "name": "api_requests_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "api_requests_session_time_idx": {
           "name": "api_requests_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "api_requests_query_source_idx": {
           "name": "api_requests_query_source_idx",
-          "columns": [
-            "query_source"
-          ],
+          "columns": ["query_source"],
           "isUnique": false
         },
         "api_requests_prompt_id_idx": {
           "name": "api_requests_prompt_id_idx",
-          "columns": [
-            "prompt_id"
-          ],
+          "columns": ["prompt_id"],
           "isUnique": false
         }
       },
@@ -355,12 +326,8 @@
           "name": "api_requests_session_id_sessions_id_fk",
           "tableFrom": "api_requests",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -446,17 +413,12 @@
       "indexes": {
         "compaction_timestamp_idx": {
           "name": "compaction_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "compaction_session_time_idx": {
           "name": "compaction_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         }
       },
@@ -465,12 +427,8 @@
           "name": "compaction_session_id_sessions_id_fk",
           "tableFrom": "compaction",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -503,12 +461,8 @@
           "name": "cost_amounts_usage_event_id_usage_events_id_fk",
           "tableFrom": "cost_amounts",
           "tableTo": "usage_events",
-          "columnsFrom": [
-            "usage_event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["usage_event_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -648,17 +602,12 @@
       "indexes": {
         "hook_executions_timestamp_idx": {
           "name": "hook_executions_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "hook_executions_session_time_idx": {
           "name": "hook_executions_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         }
       },
@@ -667,12 +616,8 @@
           "name": "hook_executions_session_id_sessions_id_fk",
           "tableFrom": "hook_executions",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -770,17 +715,12 @@
       "indexes": {
         "plugin_events_timestamp_idx": {
           "name": "plugin_events_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "plugin_events_session_time_idx": {
           "name": "plugin_events_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         }
       },
@@ -789,12 +729,8 @@
           "name": "plugin_events_session_id_sessions_id_fk",
           "tableFrom": "plugin_events",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -802,12 +738,8 @@
           "name": "plugin_events_plugin_id_plugins_id_fk",
           "tableFrom": "plugin_events",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -844,9 +776,7 @@
       "indexes": {
         "plugins_plugin_name_unique": {
           "name": "plugins_plugin_name_unique",
-          "columns": [
-            "plugin_name"
-          ],
+          "columns": ["plugin_name"],
           "isUnique": true
         }
       },
@@ -890,16 +820,12 @@
       "indexes": {
         "raw_logs_timestamp_idx": {
           "name": "raw_logs_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "raw_logs_event_name_idx": {
           "name": "raw_logs_event_name_idx",
-          "columns": [
-            "event_name"
-          ],
+          "columns": ["event_name"],
           "isUnique": false
         }
       },
@@ -943,16 +869,12 @@
       "indexes": {
         "raw_metrics_timestamp_idx": {
           "name": "raw_metrics_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "raw_metrics_metric_name_idx": {
           "name": "raw_metrics_metric_name_idx",
-          "columns": [
-            "metric_name"
-          ],
+          "columns": ["metric_name"],
           "isUnique": false
         }
       },
@@ -996,17 +918,12 @@
       "indexes": {
         "session_counts_timestamp_idx": {
           "name": "session_counts_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "session_counts_session_time_idx": {
           "name": "session_counts_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         }
       },
@@ -1015,12 +932,8 @@
           "name": "session_counts_session_id_sessions_id_fk",
           "tableFrom": "session_counts",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1085,16 +998,12 @@
       "indexes": {
         "sessions_user_email_idx": {
           "name": "sessions_user_email_idx",
-          "columns": [
-            "user_email"
-          ],
+          "columns": ["user_email"],
           "isUnique": false
         },
         "sessions_last_seen_at_idx": {
           "name": "sessions_last_seen_at_idx",
-          "columns": [
-            "last_seen_at"
-          ],
+          "columns": ["last_seen_at"],
           "isUnique": false
         }
       },
@@ -1159,24 +1068,17 @@
       "indexes": {
         "skill_events_timestamp_idx": {
           "name": "skill_events_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "skill_events_session_time_idx": {
           "name": "skill_events_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "skill_events_skill_name_idx": {
           "name": "skill_events_skill_name_idx",
-          "columns": [
-            "skill_name"
-          ],
+          "columns": ["skill_name"],
           "isUnique": false
         }
       },
@@ -1185,12 +1087,8 @@
           "name": "skill_events_session_id_sessions_id_fk",
           "tableFrom": "skill_events",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1198,12 +1096,8 @@
           "name": "skill_events_plugin_id_plugins_id_fk",
           "tableFrom": "skill_events",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1317,24 +1211,17 @@
       "indexes": {
         "subagent_completions_timestamp_idx": {
           "name": "subagent_completions_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "subagent_completions_session_time_idx": {
           "name": "subagent_completions_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "subagent_completions_agent_type_idx": {
           "name": "subagent_completions_agent_type_idx",
-          "columns": [
-            "agent_type"
-          ],
+          "columns": ["agent_type"],
           "isUnique": false
         }
       },
@@ -1343,12 +1230,8 @@
           "name": "subagent_completions_session_id_sessions_id_fk",
           "tableFrom": "subagent_completions",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1388,22 +1271,15 @@
           "name": "token_amounts_usage_event_id_usage_events_id_fk",
           "tableFrom": "token_amounts",
           "tableTo": "usage_events",
-          "columnsFrom": [
-            "usage_event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["usage_event_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "token_amounts_pk": {
-          "columns": [
-            "usage_event_id",
-            "token_type"
-          ],
+          "columns": ["usage_event_id", "token_type"],
           "name": "token_amounts_pk"
         }
       },
@@ -1473,31 +1349,22 @@
       "indexes": {
         "tool_decisions_timestamp_idx": {
           "name": "tool_decisions_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "tool_decisions_session_time_idx": {
           "name": "tool_decisions_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "tool_decisions_tool_name_idx": {
           "name": "tool_decisions_tool_name_idx",
-          "columns": [
-            "tool_name"
-          ],
+          "columns": ["tool_name"],
           "isUnique": false
         },
         "tool_decisions_decision_idx": {
           "name": "tool_decisions_decision_idx",
-          "columns": [
-            "decision"
-          ],
+          "columns": ["decision"],
           "isUnique": false
         }
       },
@@ -1506,12 +1373,8 @@
           "name": "tool_decisions_session_id_sessions_id_fk",
           "tableFrom": "tool_decisions",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1583,24 +1446,17 @@
       "indexes": {
         "tool_results_timestamp_idx": {
           "name": "tool_results_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "tool_results_session_time_idx": {
           "name": "tool_results_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "tool_results_tool_name_idx": {
           "name": "tool_results_tool_name_idx",
-          "columns": [
-            "tool_name"
-          ],
+          "columns": ["tool_name"],
           "isUnique": false
         }
       },
@@ -1609,12 +1465,8 @@
           "name": "tool_results_session_id_sessions_id_fk",
           "tableFrom": "tool_results",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1720,17 +1572,12 @@
         },
         "usage_events_end_time_idx": {
           "name": "usage_events_end_time_idx",
-          "columns": [
-            "end_time_ns"
-          ],
+          "columns": ["end_time_ns"],
           "isUnique": false
         },
         "usage_events_query_source_agent_idx": {
           "name": "usage_events_query_source_agent_idx",
-          "columns": [
-            "query_source",
-            "agent_name"
-          ],
+          "columns": ["query_source", "agent_name"],
           "isUnique": false
         }
       },
@@ -1739,12 +1586,8 @@
           "name": "usage_events_session_id_sessions_id_fk",
           "tableFrom": "usage_events",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1752,12 +1595,8 @@
           "name": "usage_events_plugin_id_plugins_id_fk",
           "tableFrom": "usage_events",
           "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plugin_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1822,24 +1661,17 @@
       "indexes": {
         "user_prompt_timestamp_idx": {
           "name": "user_prompt_timestamp_idx",
-          "columns": [
-            "timestamp"
-          ],
+          "columns": ["timestamp"],
           "isUnique": false
         },
         "user_prompt_session_time_idx": {
           "name": "user_prompt_session_time_idx",
-          "columns": [
-            "session_id",
-            "timestamp"
-          ],
+          "columns": ["session_id", "timestamp"],
           "isUnique": false
         },
         "user_prompt_command_name_idx": {
           "name": "user_prompt_command_name_idx",
-          "columns": [
-            "command_name"
-          ],
+          "columns": ["command_name"],
           "isUnique": false
         }
       },
@@ -1848,12 +1680,8 @@
           "name": "user_prompt_session_id_sessions_id_fk",
           "tableFrom": "user_prompt",
           "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }

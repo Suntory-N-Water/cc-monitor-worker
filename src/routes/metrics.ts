@@ -1,7 +1,5 @@
-import { sValidator } from '@hono/standard-validator';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { Hono } from 'hono';
 import {
   type InsertActiveTime,
   type InsertCostAmount,
@@ -19,6 +17,7 @@ import {
 } from '../db/schema';
 import { chunk } from '../lib/array';
 import { chunkForInsert } from '../lib/d1';
+import { factory } from '../lib/factory';
 import {
   type CatalogEntry,
   catalogMapToRows,
@@ -36,19 +35,14 @@ import {
   nanoToIso,
 } from '../lib/otlp';
 
-export const metricsRoute = new Hono<{ Bindings: CloudflareBindings }>();
-
 type UsageEventGroup = {
   row: InsertUsageEvent;
   costUsd?: number;
   tokens: Map<string, number>;
 };
 
-metricsRoute.post(
-  '/',
-  sValidator('json', OtlpMetricsPayloadSchema),
-  async (c) => {
-    const payload = c.req.valid('json');
+const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
+  async (c, { json: payload }) => {
     const db = drizzle(c.env.claude_code_analytics_db);
     const pluginIdCache = new Map<string, number>();
 
@@ -303,6 +297,8 @@ metricsRoute.post(
       );
     }
 
-    return c.json({ partialSuccess: {} });
+    return { partialSuccess: {} };
   },
 );
+
+export const metricsRoute = factory.createApp().post('/', handler);
