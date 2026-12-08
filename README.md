@@ -1,43 +1,18 @@
 # cc-monitor-worker
 
-自分のClaude CodeのSkill利用状況を収集するCloudflare Worker。
-手元のClaude CodeがOTLP(OpenTelemetry Protocol)形式でログ・メトリクスを自動送信し、自分のCloudflare D1(SQLite)に蓄積する。
+手元の Claude Code が出力する OTLP（OpenTelemetry Protocol）形式のイベントとメトリクスを受信し、Cloudflare D1（SQLite）に蓄積する Cloudflare Worker である。Skill の起動履歴、API リクエスト、コスト、トークン消費、ツール実行、サブエージェントの完了状況などを自動で収集できる。
 
-## アーキテクチャ
+Worker をデプロイし、`~/.claude/settings.json` に送信先とトークンを追記するだけで収集が始まる。
 
-```
-手元の Claude Code
-  ↓ POST /v1/logs・/v1/metrics(OTLP http/json)
-  ↓ Authorization: Bearer <token>
-Cloudflare Worker(このリポジトリ)
-  ↓ Bearer 認証 → valibot でペイロード検証 → イベント種別で振り分け
-Cloudflare D1(SQLite)
-  ├── raw_logs         全ログレコード(7日間保持)
-  ├── raw_metrics      全メトリクス dataPoint(7日間保持)
-  ├── plugins          プラグインマスタ
-  ├── sessions         セッションマスタ(user_email / app_version / entrypoint / terminal_type)
-  ├── skill_events     Skill 起動ログ
-  ├── plugin_events    プラグイン ロード・インストール履歴
-  ├── api_requests     API リクエストログ
-  ├── api_errors       API エラーログ(レート制限を含む)
-  ├── tool_results     ツール実行ログ
-  ├── hook_executions  フック実行ログ
-  ├── tool_decisions   ツール許可判断ログ
-  ├── user_prompt      ユーザー入力ログ(本文は除く)
-  ├── compaction       /compact 実行ログ
-  ├── subagent_completions  サブエージェント完了ログ
-  ├── usage_events     API 使用イベント
-  ├── cost_amounts     使用イベントごとのコスト(USD)
-  ├── token_amounts    使用イベントごとのトークン消費
-  ├── session_counts   セッション数メトリクス
-  ├── active_time      アクティブ時間メトリクス
-  ├── event_catalog    event_name ごとに初回・直近の受信時刻とバージョンを記録(保持期間なし)
-  └── metric_catalog   metric_name ごとに初回・直近の受信時刻とバージョンを記録(保持期間なし)
-```
+## 仕組み
 
-Workerをデプロイし、`~/.claude/settings.json`に送信先とトークンを書き足すだけで自動収集が始まる。
+1. 手元の Claude Code が `POST /v1/logs` と `POST /v1/metrics` に OTLP（`http/json`）を送信する。
+2. Cloudflare Worker が Bearer 認証と Valibot によるペイロード検証を行う。
+3. 受信データを Cloudflare D1 に書き込む（生データ、受信カタログ、種別ごとの構造化テーブル）。
+4. 毎日 UTC 0:00 の Cron Trigger で、7日間を過ぎた生データ（`raw_logs`、`raw_metrics`）を自動削除する。
 
-### システムフロー
+<details>
+<summary>シーケンス図</summary>
 
 ```mermaid
 sequenceDiagram
@@ -45,15 +20,15 @@ sequenceDiagram
     participant W as Cloudflare Worker
     participant D1 as Cloudflare D1<br/>(SQLite)
 
-    Note over CC: ~/.claude/settings.json から<br/>OTLP エンドポイント・Bearer トークンを読み込む
+    Note over CC: ~/.claude/settings.json から<br/>OTLP エンドポイントと Bearer トークンを読み込む
 
     loop セッション中・定期送信
         CC->>W: POST /v1/logs<br/>Authorization: Bearer <token><br/>(OTLP http/json)
         W->>W: Bearer 認証
-        W->>W: valibot でペイロード検証
-        W->>D1: INSERT raw_logs(全レコード)
-        W->>D1: UPSERT event_catalog(event_name 単位)
-        W->>D1: UPSERT sessions(session_id 単位)
+        W->>W: Valibot でペイロード検証
+        W->>D1: INSERT raw_logs (全レコード)
+        W->>D1: UPSERT event_catalog (event_name 単位)
+        W->>D1: UPSERT sessions (session_id 単位)
         alt skill_activated
             W->>D1: INSERT skill_events
         else plugin_loaded / plugin_installed
@@ -66,6 +41,8 @@ sequenceDiagram
             W->>D1: INSERT tool_results
         else hook_execution_complete
             W->>D1: INSERT hook_executions
+        else tool_decision
+            W->>D1: INSERT tool_decisions
         else user_prompt
             W->>D1: INSERT user_prompt
         else compaction
@@ -77,10 +54,10 @@ sequenceDiagram
 
         CC->>W: POST /v1/metrics<br/>Authorization: Bearer <token><br/>(OTLP http/json)
         W->>W: Bearer 認証
-        W->>W: valibot でペイロード検証
-        W->>D1: INSERT raw_metrics(全 dataPoint)
-        W->>D1: UPSERT metric_catalog(metric_name 単位)
-        W->>D1: UPSERT sessions(session_id 単位)
+        W->>W: Valibot でペイロード検証
+        W->>D1: INSERT raw_metrics (全 dataPoint)
+        W->>D1: UPSERT metric_catalog (metric_name 単位)
+        W->>D1: UPSERT sessions (session_id 単位)
         alt claude_code.cost.usage
             W->>D1: UPSERT usage_events<br/>INSERT cost_amounts
         else claude_code.token.usage
@@ -94,7 +71,111 @@ sequenceDiagram
     end
 ```
 
-### ER 図
+</details>
+
+## セットアップ
+
+### 1. 依存関係のインストール
+
+```bash
+bun install
+```
+
+### 2. Bearer トークンの生成と登録
+
+トークンを生成し、Cloudflare のシークレットに登録する。シークレットはデプロイ後も保持される。
+
+```bash
+openssl rand -base64 32
+bunx wrangler secret put OTEL_BEARER_TOKEN
+```
+
+### 3. ローカル開発用の設定
+
+Git 管理外の `.dev.vars` を作成し、ローカル開発用のトークンを設定する。
+
+```text
+OTEL_BEARER_TOKEN=任意の値
+```
+
+### 4. DB マイグレーションの適用
+
+```bash
+# ローカル環境
+bun run db:migrate:local
+
+# 本番環境
+bun run db:migrate:remote
+```
+
+### 5. デプロイ
+
+```bash
+bun run deploy
+```
+
+## Claude Code の設定
+
+`~/.claude/settings.json` に以下を追記する。すでに `env` キーがある場合はマージする。次回の Claude Code 起動時から自動送信が始まる。
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_OTEL_DIAG_STDERR": "1",
+    "OTEL_LOG_TOOL_DETAILS": "1",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_METRICS_INCLUDE_VERSION": "true",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+    "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://cc-monitor-worker.<account>.workers.dev",
+    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer <登録したトークン>"
+  }
+}
+```
+
+## 収集するデータ
+
+データは用途に応じて3種類のテーブルに分けて保存する。
+
+- 生データ（キャッチオールテーブル）: すべてのイベントを `raw_logs` に、すべてのメトリクス dataPoint を `raw_metrics` にそのまま保存する。未知の種別や新属性を確認する用途のため、保持期間は7日間としている。
+- 受信カタログ: 受信したすべての `event_name` と `metric_name` について、初回・直近の受信時刻とアプリバージョンを `event_catalog`・`metric_catalog` に記録する。こちらは保持期間を設けず残し続ける。
+- 構造化テーブル: 既知のイベントとメトリクスを分析しやすい形に展開して長期保持する。`user_email`、`app_version`、`entrypoint`、`terminal_type` といったセッション共通の情報は `sessions` に集約し、各テーブルから `session_id` で参照する。プラグイン情報は `plugins` マスタに集約する。
+
+補足事項:
+
+- `user_prompt` の本文は Claude Code 側で `<REDACTED>` に置換されて届くため、保存するのは文字数（`prompt_length`）のみである。
+- `app.entrypoint` と `terminal.type` は `/v1/metrics` の dataPoint に含まれないため、メトリクス受信時の `sessions` 更新では既存の値を維持する。
+
+### イベント（`/v1/logs`）
+
+| イベント名 | 保存先テーブル | 内容 |
+| --- | --- | --- |
+| 全レコード | `raw_logs` / `event_catalog` | 生データ（7日間保持）と種別ごとの受信履歴 |
+| `skill_activated` | `skill_events` | Skill の起動履歴 |
+| `plugin_loaded` / `plugin_installed` | `plugin_events` / `plugins` | プラグインのロード・インストール履歴 |
+| `api_request` | `api_requests` | API リクエストの詳細（モデル、トークン、コストなど） |
+| `api_error` | `api_errors` | API エラー（レート制限を含む） |
+| `tool_result` | `tool_results` | ツールの実行結果と所要時間 |
+| `hook_execution_complete` | `hook_executions` | フックの実行結果 |
+| `tool_decision` | `tool_decisions` | ツール実行の許可・拒否の判断履歴 |
+| `user_prompt` | `user_prompt` | ユーザー入力のメタデータ（本文は含まない） |
+| `compaction` | `compaction` | `/compact` の実行結果とトークン変化 |
+| `subagent_completed` | `subagent_completions` | サブエージェントの完了情報 |
+
+### メトリクス（`/v1/metrics`）
+
+| メトリクス名 | 保存先テーブル | 内容 |
+| --- | --- | --- |
+| 全 dataPoint | `raw_metrics` / `metric_catalog` | 生データ（7日間保持）と種別ごとの受信履歴 |
+| `claude_code.cost.usage` | `usage_events` / `cost_amounts` | 使用イベントごとのコスト（USD） |
+| `claude_code.token.usage` | `usage_events` / `token_amounts` | 使用イベントごとのトークン消費量 |
+| `claude_code.session.count` | `session_counts` | セッション数 |
+| `claude_code.active_time.total` | `active_time` | アクティブ時間 |
+
+<details>
+<summary>ER 図</summary>
 
 ```mermaid
 erDiagram
@@ -244,6 +325,17 @@ erDiagram
         text prompt_id
     }
 
+    tool_decisions {
+        int id PK
+        text timestamp
+        text session_id
+        text tool_name
+        text decision
+        text source
+        text prompt_id
+        text tool_use_id
+    }
+
     usage_events {
         int id PK
         text session_id
@@ -284,36 +376,6 @@ erDiagram
         real duration_sec
     }
 
-    sessions ||--o{ skill_events : "session_id"
-    sessions ||--o{ plugin_events : "session_id"
-    sessions ||--o{ api_requests : "session_id"
-    sessions ||--o{ api_errors : "session_id"
-    sessions ||--o{ user_prompt : "session_id"
-    sessions ||--o{ compaction : "session_id"
-    sessions ||--o{ subagent_completions : "session_id"
-    sessions ||--o{ tool_results : "session_id"
-    sessions ||--o{ hook_executions : "session_id"
-    sessions ||--o{ tool_decisions : "session_id"
-    sessions ||--o{ session_counts : "session_id"
-    sessions ||--o{ active_time : "session_id"
-    sessions ||--o{ usage_events : "session_id"
-    plugins ||--o{ skill_events : "plugin_id"
-    plugins ||--o{ plugin_events : "plugin_id"
-    tool_decisions {
-        int id PK
-        text timestamp
-        text session_id
-        text tool_name
-        text decision
-        text source
-        text prompt_id
-        text tool_use_id
-    }
-
-    plugins ||--o{ usage_events : "plugin_id"
-    usage_events ||--o| cost_amounts : "usage_event_id"
-    usage_events ||--o{ token_amounts : "usage_event_id"
-
     event_catalog {
         text name PK
         text first_seen_at
@@ -329,107 +391,28 @@ erDiagram
         text first_seen_version
         text last_seen_version
     }
+
+    sessions ||--o{ skill_events : "session_id"
+    sessions ||--o{ plugin_events : "session_id"
+    sessions ||--o{ api_requests : "session_id"
+    sessions ||--o{ api_errors : "session_id"
+    sessions ||--o{ user_prompt : "session_id"
+    sessions ||--o{ compaction : "session_id"
+    sessions ||--o{ subagent_completions : "session_id"
+    sessions ||--o{ tool_results : "session_id"
+    sessions ||--o{ hook_executions : "session_id"
+    sessions ||--o{ tool_decisions : "session_id"
+    sessions ||--o{ session_counts : "session_id"
+    sessions ||--o{ active_time : "session_id"
+    sessions ||--o{ usage_events : "session_id"
+    plugins ||--o{ skill_events : "plugin_id"
+    plugins ||--o{ plugin_events : "plugin_id"
+    plugins ||--o{ usage_events : "plugin_id"
+    usage_events ||--o| cost_amounts : "usage_event_id"
+    usage_events ||--o{ token_amounts : "usage_event_id"
 ```
 
-## 収集するデータ
-
-全ログレコードは `raw_logs`、全メトリクス dataPoint は `raw_metrics` に保存される(保持期間7日)。既知のイベント・メトリクスは下記の構造化テーブルにも同時に挿入される。受信したすべての `event_name` / `metric_name` は `event_catalog` / `metric_catalog` に「初めて受信した時刻・バージョン」と「直近で受信した時刻・バージョン」が記録され、こちらは保持期間を設けず残し続ける(ADR 0002 参照)。`user_email` / `app_version` は `sessions` に集約し、各構造化テーブルは `session_id` で参照する。
-
-| イベント / メトリクス                | エンドポイント | 構造化テーブル                                      |
-| ------------------------------------ | -------------- | --------------------------------------------------- |
-| 全レコード                           | `/v1/logs`     | `raw_logs`(7日) / `event_catalog`(保持期間なし)     |
-| `skill_activated`                    | `/v1/logs`     | `skill_events`                                      |
-| `plugin_loaded` / `plugin_installed` | `/v1/logs`     | `plugin_events`                                     |
-| `api_request`                        | `/v1/logs`     | `api_requests`                                      |
-| `api_error`                          | `/v1/logs`     | `api_errors`                                        |
-| `tool_result`                        | `/v1/logs`     | `tool_results`                                      |
-| `hook_execution_complete`            | `/v1/logs`     | `hook_executions`                                   |
-| `tool_decision`                      | `/v1/logs`     | `tool_decisions`                                    |
-| `user_prompt`                        | `/v1/logs`     | `user_prompt`                                       |
-| `compaction`                         | `/v1/logs`     | `compaction`                                        |
-| `subagent_completed`                 | `/v1/logs`     | `subagent_completions`                              |
-| 全 dataPoint                         | `/v1/metrics`  | `raw_metrics`(7日) / `metric_catalog`(保持期間なし) |
-| `claude_code.cost.usage`             | `/v1/metrics`  | `usage_events` / `cost_amounts`                     |
-| `claude_code.token.usage`            | `/v1/metrics`  | `usage_events` / `token_amounts`                    |
-| `claude_code.session.count`          | `/v1/metrics`  | `session_counts`                                    |
-| `claude_code.active_time.total`      | `/v1/metrics`  | `active_time`                                       |
-
-`user_prompt` の入力本文は Claude Code 側で `<REDACTED>` に置き換えられて届くため、保存するのは `prompt_length` だけである。`app.entrypoint` と `terminal.type` はセッション単位の情報なので `sessions` に集約する。この 2 つは `/v1/metrics` の dataPoint には含まれないので、メトリクス受信時の UPSERT では既存の値をそのまま残す。
-
-## セットアップ
-
-### 1. 依存関係インストール
-
-```bash
-bun install
-```
-
-### 2. Bearer トークン生成・登録
-
-```bash
-# トークン生成
-openssl rand -base64 32
-
-# Cloudflare に登録(デプロイ後も永続される)
-bunx wrangler secret put OTEL_BEARER_TOKEN
-```
-
-### 3. ローカル開発用設定
-
-`.dev.vars` を作成(Git 管理外):
-
-```
-OTEL_BEARER_TOKEN=任意の値
-```
-
-### 4. DB マイグレーション
-
-```bash
-# ローカル
-bun run db:migrate:local
-
-# 本番
-bun run db:migrate:remote
-```
-
-### 5. デプロイ
-
-```bash
-bun run deploy
-```
-
-## Claude Code側の設定
-
-`~/.claude/settings.json`に追記する。既存の設定がある場合は`env`キーをマージする。次回のClaude Code起動から送信が始まる。
-
-```json
-{
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "CLAUDE_CODE_OTEL_DIAG_STDERR": "1",
-    "OTEL_LOG_TOOL_DETAILS": "1",
-    "OTEL_LOGS_EXPORTER": "otlp",
-    "OTEL_METRICS_EXPORTER": "otlp",
-    "OTEL_METRICS_INCLUDE_VERSION": "true",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-    "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://cc-monitor-worker.<account>.workers.dev",
-    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer <登録したトークン>"
-  }
-}
-```
-
-## 開発コマンド
-
-| コマンド                       | 内容                                  |
-| ------------------------------ | ------------------------------------- |
-| `bun run dev`                  | ローカルサーバー起動                  |
-| `bun run dev --test-scheduled` | Cron ハンドラーのローカルテスト有効化 |
-| `bun run ai-check`             | format + lint + 型チェック            |
-| `bun run db:generate`          | スキーマ変更からマイグレーション生成  |
-| `bun run db:migrate:local`     | ローカル D1 にマイグレーション適用    |
-| `bun run db:migrate:remote`    | 本番 D1 にマイグレーション適用        |
-| `bun run deploy`               | 本番デプロイ                          |
+</details>
 
 ## D1 クエリ例
 
@@ -438,7 +421,7 @@ bun run deploy
 SELECT skill_name, COUNT(*) AS cnt FROM skill_events
 GROUP BY skill_name ORDER BY cnt DESC;
 
--- 日別・Skill別
+-- 日別・Skill 別の使用回数
 SELECT date(timestamp) AS day, skill_name, COUNT(*) AS cnt
 FROM skill_events
 GROUP BY day, skill_name ORDER BY day DESC, cnt DESC;
@@ -450,7 +433,7 @@ JOIN cost_amounts ca ON ca.usage_event_id = ue.id
 JOIN plugins p ON ue.plugin_id = p.id
 GROUP BY p.plugin_name ORDER BY total_usd DESC;
 
--- Subagent 種別別のトークン内訳
+-- Subagent 種別ごとのトークン内訳
 SELECT
   ue.agent_name,
   ue.model,
@@ -464,7 +447,7 @@ WHERE ue.query_source = 'subagent'
 GROUP BY ue.agent_name, ue.model
 ORDER BY output_tokens DESC;
 
--- Subagent 種別別の USD 合計
+-- Subagent 種別ごとのコスト合計
 SELECT
   ue.agent_name,
   ue.model,
@@ -478,40 +461,54 @@ WHERE ue.query_source = 'subagent'
 GROUP BY ue.agent_name, ue.model, ue.speed, ue.effort
 ORDER BY total_usd DESC;
 
--- 直近セッション
+-- 直近のセッション一覧
 SELECT id, user_email, app_version, first_seen_at, last_seen_at
 FROM sessions
 ORDER BY last_seen_at DESC
 LIMIT 10;
 ```
 
-## 新しいメトリクス・イベントの追加
+## 開発と運用
 
-Claude Code が送信するメトリクス・イベントのうち、現在未収集のものを追加する手順。既存コードへの変更は不要で、すべて追加のみ。
+### 開発コマンド
 
-### メトリクス追加(`/v1/metrics`)
+| コマンド | 内容 |
+| --- | --- |
+| `bun run dev` | ローカルサーバーを起動する |
+| `bun run dev --test-scheduled` | Cron ハンドラーのローカルテストを有効にして起動する |
+| `bun run ai-check` | フォーマット、Lint、型チェックを一括実行する |
+| `bun run db:generate` | スキーマ変更からマイグレーションを生成する |
+| `bun run db:migrate:local` | ローカル D1 にマイグレーションを適用する |
+| `bun run db:migrate:remote` | 本番 D1 にマイグレーションを適用する |
+| `bun run deploy` | 本番環境にデプロイする |
 
-1. `src/db/schema.ts` — テーブル定義と Insert 型を追加
-2. `src/lib/otlp.ts` — `METRIC` 定数にメトリクス名を追加
-3. `src/routes/metrics.ts` — `if (metricName === METRIC.XXX)` の分岐を追加
-4. マイグレーション生成・適用
+### 新しいイベント・メトリクスの追加
+
+未収集のイベントやメトリクスを構造化テーブルに追加する場合、既存ロジックの変更は不要で追加のみで対応できる。
+
+イベント（`/v1/logs`）を追加する場合:
+
+1. `src/db/schema.ts` にテーブル定義と Insert 型を追加する。
+2. `src/lib/otlp.ts` の `EVENT` 定数にイベント名を追加する。
+3. `src/routes/logs.ts` に `eventName === EVENT.XXX` の分岐を追加する。
+4. マイグレーションを生成して適用する。
+
+メトリクス（`/v1/metrics`）を追加する場合:
+
+1. `src/db/schema.ts` にテーブル定義と Insert 型を追加する。
+2. `src/lib/otlp.ts` の `METRIC` 定数にメトリクス名を追加する。
+3. `src/routes/metrics.ts` に `metricName === METRIC.XXX` の分岐を追加する。
+4. マイグレーションを生成して適用する。
 
 ```bash
 bun run db:generate
-bun run db:migrate:local   # 動作確認後
-bun run db:migrate:remote  # 本番反映
+bun run db:migrate:local   # ローカルで動作確認
+bun run db:migrate:remote  # 本番に反映
 ```
 
-### イベント追加(`/v1/logs`)
+### トークンのローテーション
 
-1. `src/db/schema.ts` — テーブル定義と Insert 型を追加
-2. `src/lib/otlp.ts` — `EVENT` 定数にイベント名を追加
-3. `src/routes/logs.ts` — `if (eventName === EVENT.XXX)` の分岐を追加
-4. マイグレーション生成・適用(上記と同様)
+トークンが漏洩した場合は、以下の手順で入れ替える。
 
-## トークンのローテーション
-
-漏洩時は以下の手順で更新する:
-
-1. `bunx wrangler secret put OTEL_BEARER_TOKEN` で新しい値を登録
-2. `~/.claude/settings.json`の`OTEL_EXPORTER_OTLP_HEADERS`を新しいトークンで更新
+1. `bunx wrangler secret put OTEL_BEARER_TOKEN` で新しいトークンを登録する。
+2. `~/.claude/settings.json` の `OTEL_EXPORTER_OTLP_HEADERS` を新しいトークンに書き換える。
