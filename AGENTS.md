@@ -3,3 +3,4 @@
   - 使用方法は`hono --help` で確認する
 - `lint` エラー時は `unsafe-fix` を使用してから個別に修正する
 - `wrangler` コマンドは、必ず `bunx wrangler` で実行する
+- mainへpushしたらcloudflareのappで自動デプロイされる
