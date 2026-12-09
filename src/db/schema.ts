@@ -782,6 +782,7 @@ export type InsertToolBlockedOnUserSpan =
 export type InsertToolOutput = typeof toolOutputs.$inferInsert;
 export type InsertRawMetric = typeof rawMetrics.$inferInsert;
 export type InsertSession = typeof sessions.$inferInsert;
+export type InsertPlugin = typeof plugins.$inferInsert;
 export type InsertSkillEvent = typeof skillEvents.$inferInsert;
 export type InsertPluginEvent = typeof pluginEvents.$inferInsert;
 export type InsertUsageEvent = typeof usageEvents.$inferInsert;

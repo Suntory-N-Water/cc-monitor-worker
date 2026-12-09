@@ -18,17 +18,13 @@ import { chunkForInsert, runBatch } from '../lib/d1';
 import { factory } from '../lib/factory';
 import { OtlpTracesPayloadSchema } from '../lib/otlp';
 import { rawSpanStatements } from '../lib/raw';
-import { upsertSession } from '../lib/session';
+import { upsertSessionStatements } from '../lib/session';
 import { buildTraceRows } from '../lib/traces';
 
 const handler = factory.defineHandler({ json: OtlpTracesPayloadSchema })(
   async (c, { json: payload }) => {
     const db = drizzle(c.env.claude_code_analytics_db);
     const rows = buildTraceRows(payload);
-
-    for (const session of rows.sessions) {
-      await upsertSession(db, session);
-    }
 
     const insertIgnoringDuplicates = <T extends SQLiteTable>(
       table: T,
@@ -43,6 +39,7 @@ const handler = factory.defineHandler({ json: OtlpTracesPayloadSchema })(
     );
 
     const statements: BatchItem<'sqlite'>[] = [
+      ...upsertSessionStatements(db, rows.sessions),
       ...rawSpanStatements(db, rows.rawSpans),
       ...insertIgnoringDuplicates(spans, rows.spans),
       ...chunkForInsert(workflowRuns, rows.workflowRuns).map((chunk) =>

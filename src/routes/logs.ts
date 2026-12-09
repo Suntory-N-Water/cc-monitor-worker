@@ -30,14 +30,18 @@ import {
   catalogMapToRows,
   recordCatalogObservation,
 } from '../lib/catalog';
-import { resolvePluginIdFromAttrs } from '../lib/plugin';
+import { pluginIdFromAttrs, resolvePluginIds } from '../lib/plugin';
 import {
   type RawLogRecord,
   flattenAttributes,
   nowUnixNano,
   rawLogStatements,
 } from '../lib/raw';
-import { upsertSession } from '../lib/session';
+import {
+  type SessionRows,
+  observeSession,
+  upsertSessionStatements,
+} from '../lib/session';
 import {
   ATTR,
   EVENT,
@@ -49,10 +53,28 @@ import {
   nanoToIso,
 } from '../lib/otlp';
 
+const PLUGIN_EVENTS = new Set<string>([
+  EVENT.SKILL_ACTIVATED,
+  EVENT.PLUGIN_LOADED,
+  EVENT.PLUGIN_INSTALLED,
+]);
+
 const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
   async (c, { json: payload }) => {
     const db = drizzle(c.env.claude_code_analytics_db);
-    const pluginIdCache = new Map<string, number>();
+    const pluginIds = await resolvePluginIds(
+      db,
+      (payload.resourceLogs ?? [])
+        .flatMap((r) => r.scopeLogs ?? [])
+        .flatMap((s) => s.logRecords ?? [])
+        .map((record) => record.attributes)
+        .filter(
+          (attrs) =>
+            extractAttrString(attrs, ATTR.SESSION_ID) &&
+            PLUGIN_EVENTS.has(extractAttrString(attrs, ATTR.EVENT_NAME, '')),
+        ),
+    );
+    const sessionRows: SessionRows = new Map();
 
     const rawLogRecords: RawLogRecord[] = [];
     const skillRows: InsertSkillEvent[] = [];
@@ -104,7 +126,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
             continue;
           }
 
-          await upsertSession(db, {
+          observeSession(sessionRows, {
             sessionId,
             userEmail,
             appVersion,
@@ -114,11 +136,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
           });
 
           if (eventName === EVENT.SKILL_ACTIVATED) {
-            const pluginId = await resolvePluginIdFromAttrs(
-              db,
-              pluginIdCache,
-              attrs,
-            );
+            const pluginId = pluginIdFromAttrs(pluginIds, attrs);
             skillRows.push({
               timestamp,
               sessionId,
@@ -138,11 +156,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
             eventName === EVENT.PLUGIN_LOADED ||
             eventName === EVENT.PLUGIN_INSTALLED
           ) {
-            const pluginId = await resolvePluginIdFromAttrs(
-              db,
-              pluginIdCache,
-              attrs,
-            );
+            const pluginId = pluginIdFromAttrs(pluginIds, attrs);
             if (pluginId === null) {
               continue;
             }
@@ -293,6 +307,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
 
     const catalogRows = catalogMapToRows(catalogMap);
 
+    await runBatch(db, upsertSessionStatements(db, sessionRows));
     await Promise.all([
       runBatch(db, rawLogStatements(db, rawLogRecords)),
       ...chunkForInsert(skillEvents, skillRows).map((rows) =>

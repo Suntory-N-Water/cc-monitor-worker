@@ -21,14 +21,18 @@ import {
   catalogMapToRows,
   recordCatalogObservation,
 } from '../lib/catalog';
-import { resolvePluginIdFromAttrs } from '../lib/plugin';
+import { pluginIdFromAttrs, resolvePluginIds } from '../lib/plugin';
 import {
   type RawMetricRecord,
   flattenAttributes,
   nowUnixNano,
   rawMetricStatements,
 } from '../lib/raw';
-import { upsertSession } from '../lib/session';
+import {
+  type SessionRows,
+  observeSession,
+  upsertSessionStatements,
+} from '../lib/session';
 import {
   ATTR,
   METRIC,
@@ -45,10 +49,29 @@ type UsageEventGroup = {
   tokens: Map<string, number>;
 };
 
+const USAGE_METRICS = new Set<string>([METRIC.COST_USAGE, METRIC.TOKEN_USAGE]);
+
 const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
   async (c, { json: payload }) => {
     const db = drizzle(c.env.claude_code_analytics_db);
-    const pluginIdCache = new Map<string, number>();
+    const pluginIds = await resolvePluginIds(
+      db,
+      (payload.resourceMetrics ?? [])
+        .flatMap((r) => r.scopeMetrics ?? [])
+        .flatMap((s) => s.metrics ?? [])
+        .filter((metric) => USAGE_METRICS.has(metric.name ?? ''))
+        .flatMap(
+          (metric) => metric.sum?.dataPoints ?? metric.gauge?.dataPoints ?? [],
+        )
+        .filter(
+          (point) =>
+            point.startTimeUnixNano &&
+            point.timeUnixNano &&
+            extractAttrString(point.attributes, ATTR.SESSION_ID),
+        )
+        .map((point) => point.attributes),
+    );
+    const sessionUpserts: SessionRows = new Map();
 
     const rawMetricRecords: RawMetricRecord[] = [];
     const usageGroups = new Map<string, UsageEventGroup>();
@@ -105,7 +128,7 @@ const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
               continue;
             }
 
-            await upsertSession(db, {
+            observeSession(sessionUpserts, {
               sessionId,
               userEmail,
               appVersion,
@@ -119,11 +142,7 @@ const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
               if (!endTimeNs) {
                 continue;
               }
-              const pluginId = await resolvePluginIdFromAttrs(
-                db,
-                pluginIdCache,
-                pointAttrs,
-              );
+              const pluginId = pluginIdFromAttrs(pluginIds, pointAttrs);
               const model = extractAttrString(pointAttrs, ATTR.MODEL, '');
               const querySource = extractAttrString(
                 pointAttrs,
@@ -207,6 +226,7 @@ const handler = factory.defineHandler({ json: OtlpMetricsPayloadSchema })(
     const catalogRows = catalogMapToRows(catalogMap);
     const usageEventEntries = [...usageGroups.values()];
 
+    await runBatch(db, upsertSessionStatements(db, sessionUpserts));
     await Promise.all([
       runBatch(db, rawMetricStatements(db, rawMetricRecords)),
       ...chunkForInsert(sessionCounts, sessionRows).map((rows) =>

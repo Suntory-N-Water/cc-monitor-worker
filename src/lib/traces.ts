@@ -22,19 +22,11 @@ import {
   nanoToIso,
 } from './otlp';
 import { type RawSpanRecord, flattenAttributes, nowUnixNano } from './raw';
-
-export type SessionObservation = {
-  sessionId: string;
-  userEmail: string;
-  appVersion: string;
-  timestamp: string;
-  entrypoint: string | undefined;
-  terminalType: string | undefined;
-};
+import { type SessionRows, observeSession } from './session';
 
 export type TraceRows = {
   rawSpans: RawSpanRecord[];
-  sessions: SessionObservation[];
+  sessions: SessionRows;
   spans: InsertSpan[];
   toolNames: InsertToolName[];
   workflowRuns: InsertWorkflowRun[];
@@ -56,7 +48,7 @@ type Masters = {
 export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
   const rows: TraceRows = {
     rawSpans: [],
-    sessions: [],
+    sessions: new Map(),
     spans: [],
     toolNames: [],
     workflowRuns: [],
@@ -68,7 +60,6 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
     toolBlockedOnUserSpans: [],
     toolOutputs: [],
   };
-  const sessionsById = new Map<string, SessionObservation>();
   const masters: Masters = {
     toolNames: new Map(),
     workflowRuns: new Map(),
@@ -91,7 +82,7 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
         if (!sessionId) {
           continue;
         }
-        observeSession(sessionsById, {
+        observeSession(rows.sessions, {
           sessionId,
           userEmail: extractAttrString(attrs, ATTR.USER_EMAIL, ''),
           appVersion: extractAttrString(
@@ -120,7 +111,6 @@ export function buildTraceRows(payload: OtlpTracesPayload): TraceRows {
     }
   }
 
-  rows.sessions = [...sessionsById.values()];
   rows.toolNames = [...masters.toolNames.values()];
   rows.workflowRuns = [...masters.workflowRuns.values()];
   rows.agents = [...masters.agents.values()];
@@ -206,16 +196,6 @@ function observeToolName(
     toolNameSafe: current?.toolNameSafe ?? toolNameSafe,
   });
   return toolName;
-}
-
-function observeSession(
-  sessionsById: Map<string, SessionObservation>,
-  observation: SessionObservation,
-): void {
-  const current = sessionsById.get(observation.sessionId);
-  if (!current || observation.timestamp > current.timestamp) {
-    sessionsById.set(observation.sessionId, observation);
-  }
 }
 
 function pushTypedRow(rows: TraceRows, masters: Masters, span: OtlpSpan): void {

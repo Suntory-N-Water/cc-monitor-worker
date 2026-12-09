@@ -1,55 +1,67 @@
-import { eq } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import { plugins } from '../db/schema';
+import { type InsertPlugin, plugins } from '../db/schema';
+import { chunk } from './array';
+import { MAX_BOUND_PARAMS, chunkForInsert } from './d1';
 import { ATTR, type OtlpAttribute, extractAttrString } from './otlp';
 
-async function upsertPlugin(
+export type PluginIds = Map<string, number>;
+
+export async function resolvePluginIds(
   db: DrizzleD1Database,
-  pluginName: string,
-  marketplaceName?: string,
-): Promise<number> {
-  await db
-    .insert(plugins)
-    .values({ pluginName, marketplaceName })
-    .onConflictDoNothing();
-
-  const rows = await db
-    .select({ id: plugins.id })
-    .from(plugins)
-    .where(eq(plugins.pluginName, pluginName));
-
-  const row = rows[0];
-  if (!row) {
-    throw new Error(`plugin not found after upsert: ${pluginName}`);
+  attrsList: (OtlpAttribute[] | undefined)[],
+): Promise<PluginIds> {
+  const pluginsByName = new Map<string, InsertPlugin>();
+  for (const attrs of attrsList) {
+    const pluginName = extractAttrString(attrs, ATTR.PLUGIN_NAME);
+    if (pluginName && !pluginsByName.has(pluginName)) {
+      pluginsByName.set(pluginName, {
+        pluginName,
+        marketplaceName: extractAttrString(attrs, ATTR.MARKETPLACE_NAME),
+      });
+    }
   }
-  return row.id;
+  if (pluginsByName.size === 0) {
+    return new Map();
+  }
+
+  const names = [...pluginsByName.keys()];
+  const inserts = chunkForInsert(plugins, [...pluginsByName.values()]).map(
+    (rows) => db.insert(plugins).values(rows).onConflictDoNothing(),
+  );
+  const selects = chunk(names, MAX_BOUND_PARAMS).map((nameChunk) =>
+    db
+      .select({ id: plugins.id, pluginName: plugins.pluginName })
+      .from(plugins)
+      .where(inArray(plugins.pluginName, nameChunk)),
+  );
+  const [first, ...rest] = [...inserts, ...selects];
+  if (!first) {
+    return new Map();
+  }
+  const results = await db.batch([first, ...rest]);
+
+  const ids: PluginIds = new Map();
+  for (const rows of results.slice(inserts.length) as {
+    id: number;
+    pluginName: string;
+  }[][]) {
+    for (const { id, pluginName } of rows) {
+      ids.set(pluginName, id);
+    }
+  }
+  for (const name of names) {
+    if (!ids.has(name)) {
+      throw new Error(`plugin not found after upsert: ${name}`);
+    }
+  }
+  return ids;
 }
 
-export async function resolvePluginIdFromAttrs(
-  db: DrizzleD1Database,
-  cache: Map<string, number>,
+export function pluginIdFromAttrs(
+  ids: PluginIds,
   attrs: OtlpAttribute[] | undefined,
-): Promise<number | null> {
+): number | null {
   const pluginName = extractAttrString(attrs, ATTR.PLUGIN_NAME);
-  if (!pluginName) {
-    return null;
-  }
-  return resolvePluginId(db, cache, {
-    name: pluginName,
-    marketplaceName: extractAttrString(attrs, ATTR.MARKETPLACE_NAME),
-  });
-}
-
-async function resolvePluginId(
-  db: DrizzleD1Database,
-  cache: Map<string, number>,
-  plugin: { name: string; marketplaceName: string | undefined },
-): Promise<number> {
-  const cached = cache.get(plugin.name);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const id = await upsertPlugin(db, plugin.name, plugin.marketplaceName);
-  cache.set(plugin.name, id);
-  return id;
+  return pluginName ? (ids.get(pluginName) ?? null) : null;
 }
