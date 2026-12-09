@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import {
   type InsertApiError,
   type InsertApiRequest,
+  type InsertAssistantResponse,
   type InsertCompaction,
   type InsertHookExecution,
   type InsertPluginEvent,
@@ -11,8 +12,10 @@ import {
   type InsertToolDecision,
   type InsertToolResult,
   type InsertUserPrompt,
+  agents,
   apiErrors,
   apiRequests,
+  assistantResponses,
   compaction,
   eventCatalog,
   hookExecutions,
@@ -23,6 +26,7 @@ import {
   toolResults,
   userPrompt,
 } from '../db/schema';
+import { toAssistantResponseRow } from '../lib/assistant-response';
 import { chunkForInsert, runBatch } from '../lib/d1';
 import { factory } from '../lib/factory';
 import {
@@ -87,6 +91,7 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
     const userPromptRows: InsertUserPrompt[] = [];
     const apiErrorRows: InsertApiError[] = [];
     const subagentCompletionRows: InsertSubagentCompletion[] = [];
+    const assistantResponseRows: InsertAssistantResponse[] = [];
     const catalogMap = new Map<string, CatalogEntry>();
 
     for (const resourceLog of payload.resourceLogs ?? []) {
@@ -300,12 +305,23 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
               modelSwapped: extractAttrBool(attrs, ATTR.MODEL_SWAPPED),
               promptId: extractAttrString(attrs, ATTR.PROMPT_ID),
             });
+            continue;
+          }
+
+          if (eventName === EVENT.ASSISTANT_RESPONSE) {
+            const row = toAssistantResponseRow(attrs, { timestamp, sessionId });
+            if (row) {
+              assistantResponseRows.push(row);
+            }
           }
         }
       }
     }
 
     const catalogRows = catalogMapToRows(catalogMap);
+    const responseAgents = [
+      ...new Set(assistantResponseRows.flatMap((r) => r.agentId ?? [])),
+    ].map((agentId) => ({ agentId }));
 
     await runBatch(db, upsertSessionStatements(db, sessionRows));
     await Promise.all([
@@ -340,6 +356,16 @@ const handler = factory.defineHandler({ json: OtlpLogsPayloadSchema })(
       ...chunkForInsert(subagentCompletions, subagentCompletionRows).map(
         (rows) => db.insert(subagentCompletions).values(rows),
       ),
+      // agents を先に入れないと外部キー違反になるため、同じ batch で順に実行する
+      runBatch(db, [
+        ...chunkForInsert(agents, responseAgents).map((rows) =>
+          db.insert(agents).values(rows).onConflictDoNothing(),
+        ),
+        ...chunkForInsert(assistantResponses, assistantResponseRows).map(
+          (rows) =>
+            db.insert(assistantResponses).values(rows).onConflictDoNothing(),
+        ),
+      ]),
       ...chunkForInsert(eventCatalog, catalogRows).map((rows) =>
         db
           .insert(eventCatalog)

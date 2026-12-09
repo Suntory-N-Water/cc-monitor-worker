@@ -168,7 +168,9 @@ bun run deploy
 
 補足事項:
 
-- `user_prompt` イベントの構造化テーブルには文字数（`prompt_length`）のみを保存する。`OTEL_LOG_USER_PROMPTS=1` のときの本文と `assistant_response` の本文は `raw_logs` に7日間残る。プロンプト本文は `interaction_spans.user_prompt` に期限なしで残る。
+- `user_prompt` イベントの構造化テーブルには文字数（`prompt_length`）のみを保存する。`OTEL_LOG_USER_PROMPTS=1` のときの本文は `raw_logs` に7日間残る。プロンプト本文は `interaction_spans.user_prompt` に期限なしで残る。
+- `assistant_response` の本文は `assistant_responses` に期限なしで残る。本文が `<REDACTED>` で届いたイベントは保存しない。`OTEL_LOG_ASSISTANT_RESPONSES`（未設定なら `OTEL_LOG_USER_PROMPTS`）が `1` のときだけ本文が届く。
+- `assistant_responses` の主キーは `(message_uuid, tool_use_id)` で、再送されたイベントは重複として無視する。テキストの返答の `tool_use_id` は空文字である。同じ応答のテキストと `SendUserMessage` などで送ったメッセージは、`message_uuid` が同じでも別の行になる。`response_original_length` は切り詰める前の文字数である。
 - 属性の文字列は 262144 字まで受け付ける。Claude Code は本文を `CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH`（既定 61440）で切り詰めて送る。
 - スパンは子が親より先に別のリクエストで届くことがあるため、`spans.parent_span_id` には外部キーを張らない。ルートスパンの `parent_span_id` は空文字である。再送されたスパンは主キー `(trace_id, span_id)` の重複として無視する。
 - `tool_outputs` は、集計で走査する `tool_spans` から大きな本文を分けたテーブルで、保持期間を設けない。
@@ -189,6 +191,7 @@ bun run deploy
 | `user_prompt` | `user_prompt` | ユーザー入力のメタデータ（本文は含まない） |
 | `compaction` | `compaction` | `/compact` の実行結果とトークン変化 |
 | `subagent_completed` | `subagent_completions` | サブエージェントの完了情報 |
+| `assistant_response` | `assistant_responses` | Claude の返答本文とツールで送ったメッセージ（`<REDACTED>` は除く） |
 
 ### メトリクス（`/v1/metrics`）
 

@@ -148,6 +148,13 @@
       "when": 1796772594623,
       "tag": "0020_raw_log_attributes_last",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796821015089,
+      "tag": "0021_assistant_responses",
+      "breakpoints": true
     }
   ]
 }

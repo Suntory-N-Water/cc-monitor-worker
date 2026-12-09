@@ -251,6 +251,9 @@ export const ATTR = {
   DIFF: 'diff',
   DIFF_ORIGINAL_LENGTH: 'diff_original_length',
   BASH_COMMAND: 'bash_command',
+  MESSAGE_UUID: 'message.uuid',
+  RESPONSE: 'response',
+  RESPONSE_LENGTH: 'response_length',
 } as const;
 
 export const SPAN = {
@@ -277,6 +280,7 @@ export const EVENT = {
   USER_PROMPT: 'user_prompt',
   API_ERROR: 'api_error',
   SUBAGENT_COMPLETED: 'subagent_completed',
+  ASSISTANT_RESPONSE: 'assistant_response',
 } as const;
 
 export const METRIC = {

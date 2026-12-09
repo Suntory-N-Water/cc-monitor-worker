@@ -765,7 +765,36 @@ export const toolOutputs = sqliteTable(
   ],
 );
 
+export const assistantResponses = sqliteTable(
+  'assistant_responses',
+  {
+    messageUuid: text('message_uuid').notNull(),
+    toolUseId: text('tool_use_id').notNull().default(''),
+    timestamp: text('timestamp').notNull(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id),
+    promptId: text('prompt_id'),
+    agentId: text('agent_id').references(() => agents.agentId),
+    requestId: text('request_id'),
+    model: text('model').notNull(),
+    querySource: text('query_source'),
+    response: text('response').notNull(),
+    responseOriginalLength: integer('response_original_length').notNull(),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.messageUuid, t.toolUseId],
+      name: 'assistant_responses_pk',
+    }),
+    index('assistant_responses_timestamp_idx').on(t.timestamp),
+    index('assistant_responses_session_time_idx').on(t.sessionId, t.timestamp),
+    index('assistant_responses_request_id_idx').on(t.requestId),
+  ],
+);
+
 export type InsertRawLog = typeof rawLogs.$inferInsert;
+export type InsertAssistantResponse = typeof assistantResponses.$inferInsert;
 export type InsertRawSpan = typeof rawSpans.$inferInsert;
 export type InsertRawSpanEvent = typeof rawSpanEvents.$inferInsert;
 export type InsertRawSpanLink = typeof rawSpanLinks.$inferInsert;
