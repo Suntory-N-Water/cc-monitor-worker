@@ -166,8 +166,6 @@ export const ATTR = {
   SESSION_ID: 'session.id',
   EVENT_NAME: 'event.name',
   SKILL_NAME: 'skill.name',
-  INVOCATION_TRIGGER: 'invocation_trigger',
-  SKILL_SOURCE: 'skill.source',
   PLUGIN_NAME: 'plugin.name',
   MARKETPLACE_NAME: 'marketplace.name',
   MODEL: 'model',
@@ -178,7 +176,6 @@ export const ATTR = {
   EFFORT: 'effort',
   APP_VERSION: 'app.version',
   SERVICE_VERSION: 'service.version',
-  COST_USD: 'cost_usd',
   DURATION_MS: 'duration_ms',
   INPUT_TOKENS: 'input_tokens',
   OUTPUT_TOKENS: 'output_tokens',
@@ -187,38 +184,14 @@ export const ATTR = {
   TOOL_NAME: 'tool_name',
   TOOL_USE_ID: 'tool_use_id',
   SUCCESS: 'success',
-  PROMPT_ID: 'prompt.id',
-  HOOK_EVENT: 'hook_event',
-  HOOK_NAME: 'hook_name',
-  NUM_HOOKS: 'num_hooks',
-  NUM_SUCCESS: 'num_success',
-  NUM_BLOCKING: 'num_blocking',
-  NUM_NON_BLOCKING_ERROR: 'num_non_blocking_error',
-  TOTAL_DURATION_MS: 'total_duration_ms',
   DECISION: 'decision',
   SOURCE: 'source',
   APP_ENTRYPOINT: 'app.entrypoint',
   TERMINAL_TYPE: 'terminal.type',
-  EVENT_SEQUENCE: 'event.sequence',
   REQUEST_ID: 'request_id',
-  TRIGGER: 'trigger',
-  PRE_TOKENS: 'pre_tokens',
-  POST_TOKENS: 'post_tokens',
-  PRECOMPUTE_REUSE: 'precompute_reuse',
-  PROMPT_LENGTH: 'prompt_length',
-  COMMAND_NAME: 'command_name',
-  COMMAND_SOURCE: 'command_source',
   ERROR: 'error',
   STATUS_CODE: 'status_code',
   ATTEMPT: 'attempt',
-  AGENT_TYPE: 'agent_type',
-  AGENT_SOURCE: 'agent.source',
-  IS_BUILT_IN: 'is_built_in',
-  IS_ASYNC: 'is_async',
-  TOTAL_TOKENS: 'total_tokens',
-  TOTAL_TOOL_USES: 'total_tool_uses',
-  FINAL_MODEL: 'final_model',
-  MODEL_SWAPPED: 'model_swapped',
   USER_PROMPT: 'user_prompt',
   USER_PROMPT_LENGTH: 'user_prompt_length',
   INTERACTION_SEQUENCE: 'interaction.sequence',
@@ -251,9 +224,6 @@ export const ATTR = {
   DIFF: 'diff',
   DIFF_ORIGINAL_LENGTH: 'diff_original_length',
   BASH_COMMAND: 'bash_command',
-  MESSAGE_UUID: 'message.uuid',
-  RESPONSE: 'response',
-  RESPONSE_LENGTH: 'response_length',
 } as const;
 
 export const SPAN = {
@@ -318,37 +288,6 @@ export function extractAttrString(
   defaultValue?: string,
 ): string | undefined {
   return findAttrValue(attrs, key)?.stringValue ?? defaultValue;
-}
-
-export function extractAttrDouble(
-  attrs: OtlpAttribute[] | undefined,
-  key: AttrKey,
-  defaultValue: number,
-): number;
-export function extractAttrDouble(
-  attrs: OtlpAttribute[] | undefined,
-  key: AttrKey,
-): number | undefined;
-export function extractAttrDouble(
-  attrs: OtlpAttribute[] | undefined,
-  key: AttrKey,
-  defaultValue?: number,
-): number | undefined {
-  const value = findAttrValue(attrs, key);
-  if (!value) {
-    return defaultValue;
-  }
-  if (value.doubleValue !== undefined) {
-    return value.doubleValue;
-  }
-  if (value.intValue !== undefined) {
-    return Number(value.intValue);
-  }
-  if (value.stringValue !== undefined) {
-    const n = Number(value.stringValue);
-    return Number.isNaN(n) ? defaultValue : n;
-  }
-  return defaultValue;
 }
 
 export function extractAttrBool(
