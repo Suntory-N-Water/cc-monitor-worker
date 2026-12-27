@@ -4,34 +4,37 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "bunx wrangler dev",
-    "deploy": "bunx wrangler deploy --minify",
-    "cf-typegen": "bunx wrangler types --env-interface CloudflareBindings",
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "cf-typegen": "cf workers types",
     "format": "biome format --write .",
     "lint": "biome lint .",
     "lint:ai": "set -o pipefail && biome lint . --reporter=github 2>&1 | { grep '^::' || true; }",
     "lint:fix": "biome lint --write .",
     "lint:unsafe-fix": "biome lint --write --unsafe .",
-    "type-check": "tsc --noEmit",
-    "type-check:ai": "tsc --noEmit 2>&1",
+    "type-check": "bun run cf-typegen && tsc --noEmit",
+    "type-check:ai": "bun run cf-typegen && tsc --noEmit 2>&1",
     "test": "bun test",
     "ai-check": "bun run format && bun run lint:ai && bun run type-check:ai",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "bunx wrangler d1 migrations apply claude-code-analytics-db --local",
-    "db:migrate:remote": "bunx wrangler d1 migrations apply claude-code-analytics-db --remote"
+    "db:migrate:local": "cf d1 migrations apply a2eb0bf3-c1ed-4582-b700-a7a758336f1e --dir drizzle/migrations --local",
+    "db:migrate:remote": "cf d1 migrations apply a2eb0bf3-c1ed-4582-b700-a7a758336f1e --dir drizzle/migrations"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.0",
+    "hono": "^5.0.6",
     "valibot": "^1.6.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.12",
     "@tsconfig/strictest": "^2.0.9",
-    "@types/bun": "^1.4.5",
-    "@types/node": "^26.6.11",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "cf": "^1.4.0",
     "drizzle-kit": "^0.31.11",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.171.1"
+    "miniflare": "5.20261217.1",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
   }
 }

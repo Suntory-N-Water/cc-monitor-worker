@@ -106,7 +106,8 @@ bun install
 
 ```bash
 openssl rand -base64 32
-bunx wrangler secret put OTEL_BEARER_TOKEN
+bunx cf auth login
+bunx cf workers secrets update OTEL_BEARER_TOKEN --worker cc-monitor-worker --type secret_text
 ```
 
 ### 3. ローカル開発用の設定
@@ -747,5 +748,5 @@ bun run db:migrate:remote  # 本番に反映
 
 トークンが漏洩した場合は、以下の手順で入れ替える。
 
-1. `bunx wrangler secret put OTEL_BEARER_TOKEN` で新しいトークンを登録する。
+1. `bunx cf workers secrets update OTEL_BEARER_TOKEN --worker cc-monitor-worker --type secret_text` で新しいトークンを登録する。
 2. `~/.claude/settings.json` の `OTEL_EXPORTER_OTLP_HEADERS` を新しいトークンに書き換える。

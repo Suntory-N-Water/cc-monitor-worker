@@ -19,4 +19,4 @@ export default {
       db.delete(rawSpans).where(lt(rawSpans.timeUnixNano, cutoff)),
     ]);
   },
-} satisfies ExportedHandler<CloudflareBindings>;
+} satisfies ExportedHandler<Cloudflare.Env>;

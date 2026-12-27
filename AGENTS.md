@@ -2,5 +2,6 @@
 - Hono 関連の情報は`hono` コマンドを使用する
   - 使用方法は`hono --help` で確認する
 - `lint` エラー時は `unsafe-fix` を使用してから個別に修正する
-- `wrangler` コマンドは、必ず `bunx wrangler` で実行する
+- Cloudflareの操作は`wrangler`ではなく`cf`を使い、必ず `bunx cf` で実行する
+  - コマンドは`bunx cf cli search "<やりたいこと>"` で探す
 - mainへpushしたらcloudflareのappで自動デプロイされる

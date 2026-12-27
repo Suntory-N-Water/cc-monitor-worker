@@ -10,7 +10,7 @@ import { eq, getTableColumns } from 'drizzle-orm';
 import { type DrizzleD1Database, drizzle } from 'drizzle-orm/d1';
 import { migrate } from 'drizzle-orm/d1/migrator';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
-import { type PlatformProxy, getPlatformProxy } from 'wrangler';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import app from '../app';
 import {
   agents,
@@ -71,7 +71,8 @@ function eventAttrs(
   };
 }
 
-let proxy: PlatformProxy<CloudflareBindings>;
+let mf: Miniflare;
+let d1: D1Database;
 let db: DrizzleD1Database;
 
 async function postLogs(body: unknown): Promise<Response> {
@@ -86,7 +87,7 @@ async function postLogs(body: unknown): Promise<Response> {
       body: JSON.stringify(body),
     },
     {
-      claude_code_analytics_db: proxy.env.claude_code_analytics_db,
+      claude_code_analytics_db: d1,
       OTEL_BEARER_TOKEN: TOKEN,
     },
   );
@@ -112,17 +113,24 @@ async function rowsOf(table: SQLiteTable) {
 }
 
 beforeAll(async () => {
-  proxy = await getPlatformProxy<CloudflareBindings>({ persist: false });
-  db = drizzle(proxy.env.claude_code_analytics_db);
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: 'export default {}',
+      d1Databases: ['claude_code_analytics_db'],
+    }),
+  );
+  const env = await mf.getBindings<Cloudflare.Env>();
+  d1 = env.claude_code_analytics_db;
+  db = drizzle(d1);
   await migrate(db, { migrationsFolder: 'drizzle/migrations' });
 });
 
 afterAll(async () => {
-  await proxy.dispose();
+  await mf.dispose();
 });
 
 beforeEach(async () => {
-  const d1 = proxy.env.claude_code_analytics_db;
   const { results } = await d1
     .prepare(
       `SELECT name FROM sqlite_master WHERE type = 'table'
